@@ -1,13 +1,26 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { fetchPresets, runTrace } from './api/client';
+import {
+  checkForUpdates,
+  fetchPresets,
+  fetchRecentFiles,
+  openFileViaDialog,
+  openLocalFile,
+  removeRecentFile,
+  runTrace,
+  saveFileViaDialog,
+  saveLocalFile,
+} from './api/client';
 import type {
   ArrayDisplayMode,
   DataStructureKind,
+  EditorDocumentState,
   ExecutionPhase,
   HoverInspectTarget,
   Point,
   PresetItem,
+  RecentFileItem,
   TraceResponse,
+  UpdateCheckResponse,
 } from './types/trace';
 import type { LayoutOverrides } from './engine/layoutEngine';
 import { exportPngSnapshot, exportSvgSnapshot, StageWebMRecorder } from './engine/exportEngine';
@@ -21,6 +34,31 @@ import { classifyStepMarker, PlaybackBar } from './components/PlaybackBar';
 import { CodePanel } from './components/CodePanel';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { FlowSpecModal } from './components/FlowSpecModal';
+import { UnsavedChangesModal } from './components/UnsavedChangesModal';
+import { UpdateModal } from './components/UpdateModal';
+
+const NEW_CPP_TEMPLATE = `#include <iostream>
+#include <vector>
+using namespace std;
+
+int main() {
+    vector<int> arr = {5, 2, 8, 1, 4};
+    for (int i = 0; i < (int)arr.size(); ++i) {
+        cout << arr[i] << " ";
+    }
+    cout << endl;
+    return 0;
+}
+`;
+
+const INITIAL_DOC_STATE: EditorDocumentState = {
+  path: null,
+  name: 'main.cpp',
+  directory: null,
+  source: 'untitled',
+  encoding: 'utf-8',
+  savedContent: '',
+};
 
 const EMPTY_LAYOUT_OVERRIDES = (): LayoutOverrides => ({
   containerOffsets: {},
@@ -34,6 +72,18 @@ export default function App() {
   const [code, setCode] = useState<string>('');
   const [stdin, setStdin] = useState<string>('');
   const [cppStandard, setCppStandard] = useState<'c++17' | 'c++20'>('c++17');
+
+  // Local C++ file editor state + Recent 10 files
+  const [docState, setDocState] = useState<EditorDocumentState>(INITIAL_DOC_STATE);
+  const [recentFiles, setRecentFiles] = useState<RecentFileItem[]>([]);
+  const [isFileBusy, setIsFileBusy] = useState(false);
+  const [pendingConfirm, setPendingConfirm] = useState<{
+    actionLabel: string;
+    proceed: () => void | Promise<void>;
+  } | null>(null);
+  const fallbackFileInputRef = useRef<HTMLInputElement | null>(null);
+
+  const isDirty = code !== docState.savedContent;
 
   const [trace, setTrace] = useState<TraceResponse | null>(null);
   const [traceSessionId, setTraceSessionId] = useState(0);
@@ -55,6 +105,8 @@ export default function App() {
   const [panelsVisible, setPanelsVisible] = useState(true);
   const [arrayDisplayMode, setArrayDisplayMode] = useState<ArrayDisplayMode>('cards');
   const [specModalOpen, setSpecModalOpen] = useState(false);
+  const [updateModalOpen, setUpdateModalOpen] = useState(false);
+  const [updateCheckRes, setUpdateCheckRes] = useState<UpdateCheckResponse | null>(null);
   const [breakpoints, setBreakpoints] = useState<Set<number>>(() => new Set());
   const [highlightedVar, setHighlightedVar] = useState<string | null>(null);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
@@ -213,10 +265,14 @@ export default function App() {
     [clearChoreography, cppStandard]
   );
 
-  // Load presets ONCE (StrictMode-safe guard prevents duplicate initial g++/gdb invocations)
+  // Load presets & recent 10 files ONCE (StrictMode-safe guard prevents duplicate initial g++/gdb invocations)
   useEffect(() => {
     if (didInitRef.current) return;
     didInitRef.current = true;
+    fetchRecentFiles()
+      .then((res) => setRecentFiles(res.files))
+      .catch((err) => console.error('Failed to load recent files:', err));
+
     fetchPresets()
       .then((list) => {
         setPresets(list);
@@ -225,6 +281,14 @@ export default function App() {
           setActivePresetId(first.id);
           setCode(first.code);
           setStdin(first.stdin);
+          setDocState({
+            path: null,
+            name: `${first.id}.cpp`,
+            directory: null,
+            source: 'preset',
+            encoding: 'utf-8',
+            savedContent: first.code,
+          });
           void executeTrace(first.code, first.stdin, 'c++17');
         }
       })
@@ -232,6 +296,374 @@ export default function App() {
         console.error('Failed to fetch presets:', err);
       });
   }, [executeTrace]);
+
+  // Silent background update check 2.5s after mount (non-intrusive when offline)
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      checkForUpdates('auto')
+        .then((res) => {
+          setUpdateCheckRes(res);
+          if (res.ok && res.has_update && res.latest_version) {
+            showToast(`发现新版本 v${res.latest_version}，点击右上角更新图标查看`);
+          }
+        })
+        .catch(() => {
+          // Stay silent in offline environments
+        });
+    }, 2500);
+    return () => clearTimeout(timer);
+  }, [showToast]);
+
+  // Sync browser tab title & warn before closing tab with unsaved edits
+  useEffect(() => {
+    document.title = `${isDirty ? '● ' : ''}${docState.name} — CppFlow Studio`;
+  }, [docState.name, isDirty]);
+
+  useEffect(() => {
+    if (!isDirty) return;
+    const onBeforeUnload = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = '';
+    };
+    window.addEventListener('beforeunload', onBeforeUnload);
+    return () => window.removeEventListener('beforeunload', onBeforeUnload);
+  }, [isDirty]);
+
+  const resetTraceForEditorChange = useCallback(() => {
+    clearChoreography();
+    setIsPlaying(false);
+    setHoverTarget(null);
+    setTrace(null);
+    setHighlightedStepIdx(0);
+    setRenderedStepIdx(0);
+    setPhase('idle');
+    setAnimProgress(1);
+    setBreakpoints(new Set());
+    setViewOverrides({});
+    setLayoutOverrides(EMPTY_LAYOUT_OVERRIDES());
+  }, [clearChoreography]);
+
+  const refreshRecentFiles = useCallback(async () => {
+    try {
+      const res = await fetchRecentFiles();
+      setRecentFiles(res.files);
+    } catch {
+      // ignore transient error
+    }
+  }, []);
+
+  const triggerBrowserDownload = useCallback((filename: string, content: string) => {
+    const blob = new Blob([content], { type: 'text/x-c++src;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename.endsWith('.cpp') || filename.includes('.') ? filename : `${filename}.cpp`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+  }, []);
+
+  const handleSaveFileAs = useCallback(async (): Promise<boolean> => {
+    if (isFileBusy) return false;
+    setIsFileBusy(true);
+    try {
+      const res = await saveFileViaDialog({
+        content: code,
+        suggestedName: docState.name || 'main.cpp',
+        initialDir: docState.directory,
+      });
+      if (res.recent_files) setRecentFiles(res.recent_files);
+      if (res.cancelled) return false;
+      if (!res.dialog_supported) {
+        const fallbackName = docState.name || 'main.cpp';
+        triggerBrowserDownload(fallbackName, code);
+        setDocState((prev) => ({ ...prev, savedContent: code }));
+        showToast(`已下载 ${fallbackName}`);
+        return true;
+      }
+      if (!res.ok || !res.path) {
+        showToast(res.error || '保存文件失败');
+        return false;
+      }
+      setDocState({
+        path: res.path,
+        name: res.name || 'main.cpp',
+        directory: res.directory ?? null,
+        source: 'file',
+        encoding: res.encoding || 'utf-8',
+        savedContent: code,
+      });
+      setActivePresetId('');
+      showToast(`已保存至 ${res.name}`);
+      return true;
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : '保存文件失败');
+      return false;
+    } finally {
+      setIsFileBusy(false);
+    }
+  }, [code, docState.directory, docState.name, isFileBusy, showToast, triggerBrowserDownload]);
+
+  const handleSaveFile = useCallback(async (): Promise<boolean> => {
+    if (isFileBusy) return false;
+    if (!docState.path) {
+      return handleSaveFileAs();
+    }
+    setIsFileBusy(true);
+    try {
+      const res = await saveLocalFile(docState.path, code);
+      if (res.recent_files) setRecentFiles(res.recent_files);
+      if (!res.ok) {
+        showToast(res.error || '保存文件失败');
+        return false;
+      }
+      setDocState((prev) => ({
+        ...prev,
+        path: res.path ?? prev.path,
+        name: res.name ?? prev.name,
+        directory: res.directory ?? prev.directory,
+        source: 'file',
+        encoding: res.encoding || 'utf-8',
+        savedContent: code,
+      }));
+      showToast(`已保存 ${res.name ?? docState.name}`);
+      return true;
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : '保存文件失败');
+      return false;
+    } finally {
+      setIsFileBusy(false);
+    }
+  }, [code, docState.name, docState.path, handleSaveFileAs, isFileBusy, showToast]);
+
+  const guardUnsavedChanges = useCallback(
+    (actionLabel: string, proceed: () => void | Promise<void>) => {
+      if (!isDirty) {
+        void proceed();
+        return;
+      }
+      setPendingConfirm({ actionLabel, proceed });
+    },
+    [isDirty]
+  );
+
+  const applyOpenedFile = useCallback(
+    (params: {
+      path: string | null;
+      name: string;
+      directory: string | null;
+      content: string;
+      encoding: string;
+      source: 'file' | 'untitled';
+      recent?: RecentFileItem[];
+      toastText?: string;
+    }) => {
+      resetTraceForEditorChange();
+      setActivePresetId('');
+      setCode(params.content);
+      setStdin('');
+      setDocState({
+        path: params.path,
+        name: params.name,
+        directory: params.directory,
+        source: params.source,
+        encoding: params.encoding || 'utf-8',
+        savedContent: params.content,
+      });
+      if (params.recent) setRecentFiles(params.recent);
+      showToast(params.toastText ?? `已打开 ${params.name}（按 Ctrl+Enter 运行）`);
+    },
+    [resetTraceForEditorChange, showToast]
+  );
+
+  const performNewFile = useCallback(() => {
+    resetTraceForEditorChange();
+    setActivePresetId('');
+    setCode(NEW_CPP_TEMPLATE);
+    setStdin('');
+    setDocState({
+      path: null,
+      name: 'untitled.cpp',
+      directory: docState.directory,
+      source: 'untitled',
+      encoding: 'utf-8',
+      savedContent: NEW_CPP_TEMPLATE,
+    });
+    showToast('已新建 C++ 文件');
+  }, [docState.directory, resetTraceForEditorChange, showToast]);
+
+  const handleNewFile = useCallback(() => {
+    guardUnsavedChanges('新建 C++ 文件', performNewFile);
+  }, [guardUnsavedChanges, performNewFile]);
+
+  const performOpenFileDialog = useCallback(async () => {
+    if (isFileBusy) return;
+    setIsFileBusy(true);
+    try {
+      const res = await openFileViaDialog(docState.directory);
+      if (res.recent_files) setRecentFiles(res.recent_files);
+      if (res.cancelled) return;
+      if (!res.dialog_supported) {
+        fallbackFileInputRef.current?.click();
+        return;
+      }
+      if (!res.ok || res.content === null || res.content === undefined || !res.path) {
+        showToast(res.error || '打开文件失败');
+        return;
+      }
+      applyOpenedFile({
+        path: res.path,
+        name: res.name || 'main.cpp',
+        directory: res.directory ?? null,
+        content: res.content,
+        encoding: res.encoding || 'utf-8',
+        source: 'file',
+        recent: res.recent_files,
+      });
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : '打开文件失败');
+    } finally {
+      setIsFileBusy(false);
+    }
+  }, [applyOpenedFile, docState.directory, isFileBusy, showToast]);
+
+  const handleOpenFile = useCallback(() => {
+    guardUnsavedChanges('打开本地 C++ 文件', performOpenFileDialog);
+  }, [guardUnsavedChanges, performOpenFileDialog]);
+
+  const performOpenRecent = useCallback(
+    async (item: RecentFileItem) => {
+      if (isFileBusy) return;
+      setIsFileBusy(true);
+      try {
+        const res = await openLocalFile(item.path);
+        if (res.recent_files) setRecentFiles(res.recent_files);
+        if (!res.ok || res.content === null || res.content === undefined || !res.path) {
+          showToast(res.error || `无法打开 ${item.name}`);
+          return;
+        }
+        applyOpenedFile({
+          path: res.path,
+          name: res.name || item.name,
+          directory: res.directory ?? item.directory,
+          content: res.content,
+          encoding: res.encoding || 'utf-8',
+          source: 'file',
+          recent: res.recent_files,
+        });
+      } catch (err) {
+        showToast(err instanceof Error ? err.message : `无法打开 ${item.name}`);
+      } finally {
+        setIsFileBusy(false);
+      }
+    },
+    [applyOpenedFile, isFileBusy, showToast]
+  );
+
+  const handleOpenRecentFile = useCallback(
+    (item: RecentFileItem) => {
+      if (docState.path && docState.path.toLowerCase() === item.path.toLowerCase() && !isDirty) {
+        showToast(`当前已打开 ${item.name}`);
+        return;
+      }
+      guardUnsavedChanges(`打开 ${item.name}`, () => performOpenRecent(item));
+    },
+    [docState.path, guardUnsavedChanges, isDirty, performOpenRecent, showToast]
+  );
+
+  const handleRemoveRecentFile = useCallback(
+    async (path: string) => {
+      try {
+        const res = await removeRecentFile(path);
+        setRecentFiles(res.files);
+      } catch (err) {
+        showToast(err instanceof Error ? err.message : '移除记录失败');
+      }
+    },
+    [showToast]
+  );
+
+  const handleClearRecentFiles = useCallback(async () => {
+    try {
+      const res = await removeRecentFile();
+      setRecentFiles(res.files);
+      showToast('已清空最近文件记录');
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : '清空记录失败');
+    }
+  }, [showToast]);
+
+  const performReloadFile = useCallback(async () => {
+    if (!docState.path || isFileBusy) return;
+    setIsFileBusy(true);
+    try {
+      const res = await openLocalFile(docState.path);
+      if (res.recent_files) setRecentFiles(res.recent_files);
+      if (!res.ok || res.content === null || res.content === undefined) {
+        showToast(res.error || '重新加载文件失败');
+        return;
+      }
+      applyOpenedFile({
+        path: res.path ?? docState.path,
+        name: res.name ?? docState.name,
+        directory: res.directory ?? docState.directory,
+        content: res.content,
+        encoding: res.encoding || 'utf-8',
+        source: 'file',
+        recent: res.recent_files,
+        toastText: `已从磁盘重新加载 ${res.name ?? docState.name}`,
+      });
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : '重新加载文件失败');
+    } finally {
+      setIsFileBusy(false);
+    }
+  }, [applyOpenedFile, docState.directory, docState.name, docState.path, isFileBusy, showToast]);
+
+  const handleReloadFile = useCallback(() => {
+    if (!docState.path) return;
+    guardUnsavedChanges(`重新加载 ${docState.name}`, performReloadFile);
+  }, [docState.name, docState.path, guardUnsavedChanges, performReloadFile]);
+
+  const handleDropLocalFile = useCallback(
+    (name: string, content: string) => {
+      guardUnsavedChanges(`导入 ${name}`, () => {
+        applyOpenedFile({
+          path: null,
+          name,
+          directory: docState.directory,
+          content,
+          encoding: 'utf-8',
+          source: 'untitled',
+          toastText: `已导入 ${name}（按 Ctrl+S 可保存到本地）`,
+        });
+      });
+    },
+    [applyOpenedFile, docState.directory, guardUnsavedChanges]
+  );
+
+  const handleFallbackInputChange = useCallback(
+    async (e: React.ChangeEvent<HTMLInputElement>) => {
+      const file = e.target.files?.[0];
+      e.target.value = '';
+      if (!file) return;
+      try {
+        const text = (await file.text()).replace(/\r\n/g, '\n').replace(/\r/g, '\n');
+        applyOpenedFile({
+          path: null,
+          name: file.name,
+          directory: null,
+          content: text,
+          encoding: 'utf-8',
+          source: 'untitled',
+        });
+      } catch {
+        showToast('读取所选文件失败');
+      }
+    },
+    [applyOpenedFile, showToast]
+  );
 
   const transitionToStep = useCallback(
     (targetIdx: number, onComplete?: () => void) => {
@@ -408,17 +840,43 @@ export default function App() {
   // Global keyboard shortcuts
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
-        e.preventDefault();
-        void executeTrace(code, stdin, cppStandard);
-        return;
-      }
       const target = e.target as HTMLElement | null;
+      const inMonaco = Boolean(target?.closest('.monaco-editor'));
+
+      if (e.ctrlKey || e.metaKey) {
+        const lower = e.key.toLowerCase();
+        if (lower === 's') {
+          e.preventDefault();
+          if (!inMonaco) {
+            if (e.shiftKey) void handleSaveFileAs();
+            else void handleSaveFile();
+          }
+          return;
+        }
+        if (lower === 'o' && !e.shiftKey && !e.altKey) {
+          e.preventDefault();
+          if (!inMonaco) handleOpenFile();
+          return;
+        }
+        if (lower === 'n' && e.altKey && !e.shiftKey) {
+          e.preventDefault();
+          if (!inMonaco) handleNewFile();
+          return;
+        }
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          if (!inMonaco) {
+            void executeTrace(code, stdin, cppStandard);
+          }
+          return;
+        }
+      }
+
       if (
         target &&
         (target.tagName === 'TEXTAREA' ||
           target.tagName === 'INPUT' ||
-          target.closest('.monaco-editor'))
+          inMonaco)
       ) {
         return;
       }
@@ -454,6 +912,10 @@ export default function App() {
     cppStandard,
     executeTrace,
     handleJumpKeyEvent,
+    handleNewFile,
+    handleOpenFile,
+    handleSaveFile,
+    handleSaveFileAs,
     handleSeek,
     handleStepBackward,
     handleStepForward,
@@ -464,14 +926,24 @@ export default function App() {
 
   const handleSelectPreset = useCallback(
     (preset: PresetItem) => {
-      setActivePresetId(preset.id);
-      setCode(preset.code);
-      setStdin(preset.stdin);
-      setBreakpoints(new Set());
-      setArrayDisplayMode('cards');
-      void executeTrace(preset.code, preset.stdin, cppStandard);
+      guardUnsavedChanges(`切换预设「${preset.title}」`, () => {
+        setActivePresetId(preset.id);
+        setCode(preset.code);
+        setStdin(preset.stdin);
+        setDocState({
+          path: null,
+          name: `${preset.id}.cpp`,
+          directory: docState.directory,
+          source: 'preset',
+          encoding: 'utf-8',
+          savedContent: preset.code,
+        });
+        setBreakpoints(new Set());
+        setArrayDisplayMode('cards');
+        void executeTrace(preset.code, preset.stdin, cppStandard);
+      });
     },
-    [cppStandard, executeTrace]
+    [cppStandard, docState.directory, executeTrace, guardUnsavedChanges]
   );
 
   const handleToggleBreakpoint = useCallback((line: number) => {
@@ -557,6 +1029,13 @@ export default function App() {
         <TopBar
           presets={presets}
           activePresetId={activePresetId}
+          activeDocumentLabel={
+            docState.source === 'file'
+              ? `${docState.name}${isDirty ? ' *' : ''}`
+              : docState.source === 'untitled'
+                ? `${docState.name}${isDirty ? ' *' : ''}`
+                : '自定义 C++ 代码'
+          }
           onSelectPreset={handleSelectPreset}
           onRun={() => void executeTrace(code, stdin, cppStandard)}
           isTracing={isTracing}
@@ -570,6 +1049,9 @@ export default function App() {
           onExportSvg={handleExportSvg}
           onExportPng={handleExportPng}
           onOpenSpecGuide={() => setSpecModalOpen(true)}
+          onOpenUpdateModal={() => setUpdateModalOpen(true)}
+          hasUpdateAvailable={Boolean(updateCheckRes?.ok && updateCheckRes?.has_update)}
+          latestVersion={updateCheckRes?.latest_version ?? null}
           hasTrace={steps.length > 0}
         />
       ) : (
@@ -706,6 +1188,20 @@ export default function App() {
           }}
         >
           <CodePanel
+            document={docState}
+            isDirty={isDirty}
+            isFileBusy={isFileBusy}
+            recentFiles={recentFiles}
+            onNewFile={handleNewFile}
+            onOpenFile={handleOpenFile}
+            onOpenRecentFile={handleOpenRecentFile}
+            onRemoveRecentFile={(path) => void handleRemoveRecentFile(path)}
+            onClearRecentFiles={() => void handleClearRecentFiles()}
+            onRefreshRecentFiles={() => void refreshRecentFiles()}
+            onSaveFile={() => void handleSaveFile()}
+            onSaveFileAs={() => void handleSaveFileAs()}
+            onReloadFile={handleReloadFile}
+            onDropLocalFile={handleDropLocalFile}
             code={code}
             onChangeCode={(val) => {
               setCode(val);
@@ -744,6 +1240,51 @@ export default function App() {
 
       {/* StorySpec //@flow Guide Modal */}
       <FlowSpecModal open={specModalOpen} onClose={() => setSpecModalOpen(false)} />
+
+      {/* Dual-source (Gitee / GitHub) Software Update Modal */}
+      <UpdateModal
+        open={updateModalOpen}
+        onClose={() => setUpdateModalOpen(false)}
+        initialCheck={updateCheckRes}
+        onUpdateCheckResult={setUpdateCheckRes}
+        hasUnsavedCode={isDirty}
+        onSaveBeforeRestart={handleSaveFile}
+      />
+
+      {/* Unsaved Changes Guard Modal */}
+      <UnsavedChangesModal
+        open={pendingConfirm !== null}
+        fileName={docState.name}
+        actionLabel={pendingConfirm?.actionLabel ?? ''}
+        onSaveAndContinue={() => {
+          const pending = pendingConfirm;
+          setPendingConfirm(null);
+          if (!pending) return;
+          void (async () => {
+            const saved = await handleSaveFile();
+            if (saved) {
+              await pending.proceed();
+            }
+          })();
+        }}
+        onDiscardAndContinue={() => {
+          const pending = pendingConfirm;
+          setPendingConfirm(null);
+          if (pending) {
+            void pending.proceed();
+          }
+        }}
+        onCancel={() => setPendingConfirm(null)}
+      />
+
+      {/* Browser File Picker Fallback Input (used only when native OS dialog is unavailable) */}
+      <input
+        ref={fallbackFileInputRef}
+        type="file"
+        accept=".cpp,.cc,.cxx,.c,.h,.hpp,.txt"
+        className="hidden"
+        onChange={(e) => void handleFallbackInputChange(e)}
+      />
     </div>
   );
 }

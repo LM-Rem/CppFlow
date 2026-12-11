@@ -92,3 +92,25 @@ def get_temp_base_dir() -> Path:
         except Exception:
             pass
     return Path(tempfile.gettempdir())
+
+
+def get_user_data_dir() -> Path:
+    """
+    Return a persistent directory for user editor state (such as recent_files.json).
+    Prefers `.cppflow` inside the application root so portable builds keep history
+    across restarts and port changes; falls back to `~/.cppflow` if not writable.
+    """
+    candidates = [
+        get_app_root() / ".cppflow",
+        Path.home() / ".cppflow",
+    ]
+    for candidate in candidates:
+        try:
+            candidate.mkdir(parents=True, exist_ok=True)
+            probe = candidate / ".write_test"
+            probe.write_text("ok", encoding="utf-8")
+            probe.unlink(missing_ok=True)
+            return candidate
+        except Exception:
+            continue
+    return Path(tempfile.gettempdir()) / "cppflow_user_data"

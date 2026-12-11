@@ -5,13 +5,16 @@
 
 .EXAMPLE
   .\build_portable.ps1
-  .\build_portable.ps1 -Zip
-  .\build_portable.ps1 -MingwDir "D:\Code\mingw64" -Zip
+  .\build_portable.ps1 -UpdateZip
+  .\build_portable.ps1 -Zip -UpdateZip
+  .\build_portable.ps1 -MingwDir "D:\Code\mingw64" -Zip -UpdateZip
 #>
 param(
     [string]$MingwDir = "",
+    [string]$Version = "",
     [switch]$SkipFrontendBuild,
-    [switch]$Zip
+    [switch]$Zip,
+    [switch]$UpdateZip
 )
 
 $ErrorActionPreference = "Stop"
@@ -19,6 +22,19 @@ $Root = Split-Path -Parent $MyInvocation.MyCommand.Path
 $DistBase = Join-Path $Root "dist_portable"
 $OutDir = Join-Path $DistBase "CppFlow-Portable"
 $BuildTmp = Join-Path $Root "build\pyinstaller"
+
+# Auto-read APP_VERSION from backend\version.py when -Version is omitted
+if (-not $Version) {
+    $VerFile = Join-Path $Root "backend\version.py"
+    if (Test-Path $VerFile) {
+        $verContent = Get-Content -Path $VerFile -Raw -Encoding UTF8
+        if ($verContent -match 'APP_VERSION\s*=\s*"([^"]+)"') {
+            $Version = $Matches[1]
+        }
+    }
+}
+if (-not $Version) { $Version = "2.0.0" }
+Write-Host "Target Version: v$Version" -ForegroundColor Cyan
 
 Write-Host "`n=== [1/5] Locating MinGW64 Toolchain ===" -ForegroundColor Cyan
 if (-not $MingwDir) {
@@ -49,6 +65,13 @@ if ($LASTEXITCODE -ne 0) {
     throw "PyInstaller is not installed. Run: python -m pip install pyinstaller"
 }
 
+$IconPath = Join-Path $Root "assets\cppflow.ico"
+if (-not (Test-Path $IconPath)) {
+    Write-Host "Generating assets\cppflow.ico ..." -ForegroundColor Yellow
+    python (Join-Path $Root "assets\generate_icon.py")
+    if ($LASTEXITCODE -ne 0) { throw "Failed to generate icon!" }
+}
+
 if (Test-Path $OutDir) { Remove-Item -Recurse -Force $OutDir }
 if (Test-Path $BuildTmp) { Remove-Item -Recurse -Force $BuildTmp }
 New-Item -ItemType Directory -Force -Path $DistBase | Out-Null
@@ -58,6 +81,7 @@ python -m PyInstaller `
     --onedir `
     --console `
     --name "CppFlow" `
+    --icon $IconPath `
     --distpath $DistBase `
     --workpath $BuildTmp `
     --specpath $BuildTmp `
@@ -137,14 +161,47 @@ Set-Content -Path (Join-Path $OutDir "使用说明.txt") -Value $UserReadme -Enc
 
 $totalMB = [math]::Round(((Get-ChildItem $OutDir -Recurse -File | Measure-Object Length -Sum).Sum / 1MB), 1)
 Write-Host "`n=== [5/5] Portable Package Ready! ===" -ForegroundColor Green
+Write-Host "Version       : v$Version" -ForegroundColor Green
 Write-Host "Output folder : $OutDir" -ForegroundColor Green
 Write-Host "Total size    : $totalMB MB (uncompressed)" -ForegroundColor Green
 
+if ($UpdateZip) {
+    $UpdateStage = Join-Path $BuildTmp "update_stage"
+    if (Test-Path $UpdateStage) { Remove-Item -Recurse -Force $UpdateStage }
+    New-Item -ItemType Directory -Force -Path $UpdateStage | Out-Null
+
+    foreach ($item in @("CppFlow.exe", "_internal", "web", "backend", "使用说明.txt")) {
+        $src = Join-Path $OutDir $item
+        if (Test-Path $src) {
+            Copy-Item -Recurse -Force $src (Join-Path $UpdateStage $item)
+        }
+    }
+
+    $UpdateZipName = "CppFlow-Update-v$Version-win64.zip"
+    $UpdateZipPath = Join-Path $DistBase $UpdateZipName
+    if (Test-Path $UpdateZipPath) { Remove-Item -Force $UpdateZipPath }
+    Write-Host "Compressing lightweight update archive to $UpdateZipPath ..." -ForegroundColor Cyan
+    Compress-Archive -Path (Join-Path $UpdateStage "*") -DestinationPath $UpdateZipPath -CompressionLevel Optimal
+
+    $updateMB = [math]::Round(((Get-Item $UpdateZipPath).Length / 1MB), 1)
+    $updateHash = (Get-FileHash -Algorithm SHA256 -Path $UpdateZipPath).Hash.ToLower()
+    $UpdateShaPath = "$UpdateZipPath.sha256"
+    Set-Content -Path $UpdateShaPath -Value "$updateHash  $UpdateZipName" -Encoding ASCII
+
+    Write-Host "Update zip    : $UpdateZipPath ($updateMB MB)" -ForegroundColor Green
+    Write-Host "Update SHA256 : $updateHash" -ForegroundColor Green
+    Write-Host "Upload both files above to Gitee & GitHub Release tag 'v$Version'!" -ForegroundColor Yellow
+}
+
 if ($Zip) {
-    $ZipPath = Join-Path $DistBase "CppFlow-Portable-win64.zip"
+    $ZipName = "CppFlow-Portable-v$Version-win64.zip"
+    $ZipPath = Join-Path $DistBase $ZipName
     if (Test-Path $ZipPath) { Remove-Item -Force $ZipPath }
-    Write-Host "Compressing to $ZipPath ..." -ForegroundColor Cyan
+    Write-Host "Compressing full portable archive to $ZipPath ..." -ForegroundColor Cyan
     Compress-Archive -Path $OutDir -DestinationPath $ZipPath -CompressionLevel Optimal
     $zipMB = [math]::Round(((Get-Item $ZipPath).Length / 1MB), 1)
-    Write-Host "Zip archive   : $ZipPath ($zipMB MB)" -ForegroundColor Green
+    $zipHash = (Get-FileHash -Algorithm SHA256 -Path $ZipPath).Hash.ToLower()
+    Set-Content -Path "$ZipPath.sha256" -Value "$zipHash  $ZipName" -Encoding ASCII
+    Write-Host "Full zip      : $ZipPath ($zipMB MB)" -ForegroundColor Green
+    Write-Host "Full SHA256   : $zipHash" -ForegroundColor Green
 }

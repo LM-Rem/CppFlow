@@ -22,6 +22,7 @@ import uvicorn
 
 from main import app, runner
 from runtime_paths import get_app_root, get_frontend_dist
+from version import APP_VERSION
 
 
 def _enable_utf8_console() -> None:
@@ -84,7 +85,7 @@ def main() -> None:
     web_dir = get_frontend_dist()
 
     print("=" * 60)
-    print("  CppFlow Studio — C++ 数据结构与算法流动可视化（绿色便携版）")
+    print(f"  CppFlow Studio v{APP_VERSION} — C++ 数据结构与算法流动可视化（绿色便携版）")
     print("=" * 60)
     print(f"  访问地址   : {url}")
     print(f"  工具链模式 : {runner.toolchain_mode} ({runner.gpp})")

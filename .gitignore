@@ -54,6 +54,7 @@ dist_portable/
 build/
 *.spec
 .cache/
+.cppflow/
 
 # OS generated files
 .DS_Store

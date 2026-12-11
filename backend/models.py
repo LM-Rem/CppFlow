@@ -209,3 +209,107 @@ class PresetItem(BaseModel):
     tags: List[str]
     code: str
     stdin: str = ""
+
+
+class RecentFileItem(BaseModel):
+    path: str
+    name: str
+    directory: str
+    last_opened: float
+    last_action: Literal["open", "save"] = "open"
+    size_bytes: int = 0
+    exists: bool = True
+
+
+class RecentFilesResponse(BaseModel):
+    files: List[RecentFileItem] = Field(default_factory=list)
+    dialog_supported: bool = True
+
+
+class OpenFileRequest(BaseModel):
+    path: str = Field(..., min_length=1, max_length=4096)
+
+
+class SaveFileRequest(BaseModel):
+    path: str = Field(..., min_length=1, max_length=4096)
+    content: str = Field(..., max_length=524288)
+
+
+class DialogOpenRequest(BaseModel):
+    initial_dir: Optional[str] = Field(default=None, max_length=4096)
+
+
+class DialogSaveRequest(BaseModel):
+    content: str = Field(..., max_length=524288)
+    suggested_name: str = Field(default="main.cpp", max_length=255)
+    initial_dir: Optional[str] = Field(default=None, max_length=4096)
+
+
+class FileActionResponse(BaseModel):
+    ok: bool = True
+    cancelled: bool = False
+    dialog_supported: bool = True
+    error: Optional[str] = None
+    path: Optional[str] = None
+    name: Optional[str] = None
+    directory: Optional[str] = None
+    content: Optional[str] = None
+    encoding: str = "utf-8"
+    size_bytes: int = 0
+    modified_at: Optional[float] = None
+    recent_files: List[RecentFileItem] = Field(default_factory=list)
+
+
+class UpdateCheckResponse(BaseModel):
+    ok: bool = True
+    current_version: str
+    latest_version: Optional[str] = None
+    tag_name: Optional[str] = None
+    has_update: bool = False
+    no_release: bool = False
+    is_portable: bool = False
+    source_used: Optional[Literal["gitee", "github"]] = None
+    release_name: str = ""
+    release_notes: str = ""
+    published_at: str = ""
+    release_url: Optional[str] = None
+    asset_name: Optional[str] = None
+    asset_kind: Literal["update", "portable", "none"] = "none"
+    download_url: Optional[str] = None
+    asset_size: int = 0
+    sha256: Optional[str] = None
+    github_url: str = ""
+    gitee_url: str = ""
+    message: str = ""
+    error: Optional[str] = None
+
+
+class UpdateDownloadRequest(BaseModel):
+    download_url: Optional[str] = Field(default=None, max_length=2048)
+    target_version: Optional[str] = Field(default=None, max_length=64)
+    source: Optional[Literal["gitee", "github"]] = None
+    sha256: Optional[str] = Field(default=None, max_length=128)
+
+
+class UpdateStatusResponse(BaseModel):
+    status: Literal[
+        "idle",
+        "checking",
+        "downloading",
+        "verifying",
+        "extracting",
+        "ready_to_apply",
+        "applying",
+        "error",
+    ] = "idle"
+    progress: float = 0.0
+    downloaded_bytes: int = 0
+    total_bytes: int = 0
+    current_version: str = ""
+    target_version: Optional[str] = None
+    source: Optional[str] = None
+    is_portable: bool = False
+    can_apply: bool = False
+    sha256_verified: bool = False
+    message: str = ""
+    error: Optional[str] = None

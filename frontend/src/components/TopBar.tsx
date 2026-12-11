@@ -15,12 +15,14 @@ import {
   BookOpen,
   Search,
   Keyboard,
+  ArrowUpCircle,
 } from 'lucide-react';
 import type { PresetItem } from '../types/trace';
 
 interface TopBarProps {
   presets: PresetItem[];
   activePresetId: string;
+  activeDocumentLabel?: string;
   onSelectPreset: (preset: PresetItem) => void;
   onRun: () => void;
   isTracing: boolean;
@@ -34,15 +36,22 @@ interface TopBarProps {
   onExportSvg: () => void;
   onExportPng: () => void;
   onOpenSpecGuide: () => void;
+  onOpenUpdateModal: () => void;
+  hasUpdateAvailable?: boolean;
+  latestVersion?: string | null;
   hasTrace: boolean;
 }
 
 const SHORTCUTS = [
+  { keys: 'Ctrl + O', label: '打开本地 .cpp 文件' },
+  { keys: 'Ctrl + S', label: '保存当前 C++ 文件' },
+  { keys: 'Ctrl + Shift + S', label: '另存为 .cpp 文件' },
+  { keys: 'Ctrl + Alt + N', label: '新建 C++ 文件' },
+  { keys: 'Ctrl + Enter', label: '编译运行并生成动画' },
   { keys: 'Space', label: '播放 / 暂停动画' },
   { keys: '← / →', label: '后退 / 前进一步' },
   { keys: 'Shift + ←/→', label: '跳转上一 / 下一关键事件' },
   { keys: 'Home / End', label: '跳至起点 / 末尾' },
-  { keys: 'Ctrl + Enter', label: '编译运行并生成动画' },
   { keys: 'F', label: '全屏讲课模式' },
   { keys: 'H', label: '显示 / 隐藏左侧浮窗' },
 ];
@@ -56,6 +65,7 @@ function formatRecTime(sec: number): string {
 export const TopBar: React.FC<TopBarProps> = ({
   presets,
   activePresetId,
+  activeDocumentLabel,
   onSelectPreset,
   onRun,
   isTracing,
@@ -69,6 +79,9 @@ export const TopBar: React.FC<TopBarProps> = ({
   onExportSvg,
   onExportPng,
   onOpenSpecGuide,
+  onOpenUpdateModal,
+  hasUpdateAvailable = false,
+  latestVersion,
   hasTrace,
 }) => {
   const [presetOpen, setPresetOpen] = useState(false);
@@ -186,7 +199,9 @@ export const TopBar: React.FC<TopBarProps> = ({
             >
               预设案例 ({presets.length})
             </span>
-            <span className="max-w-[200px] truncate">{activePreset?.title ?? '自定义 C++ 代码'}</span>
+            <span className="max-w-[200px] truncate">
+              {activePreset?.title ?? activeDocumentLabel ?? '自定义 C++ 代码'}
+            </span>
             <ChevronDown className={`w-3.5 h-3.5 opacity-70 transition-transform ${presetOpen ? 'rotate-180' : ''}`} />
           </button>
 
@@ -437,6 +452,33 @@ export const TopBar: React.FC<TopBarProps> = ({
             </div>
           )}
         </div>
+
+        {/* Update Checker Button (with badge when new version detected) */}
+        <button
+          onClick={onOpenUpdateModal}
+          title={
+            hasUpdateAvailable && latestVersion
+              ? `发现新版本 v${latestVersion}，点击查看更新`
+              : '检查软件更新 (Gitee / GitHub)'
+          }
+          className="relative p-2 rounded-xl border transition-colors cursor-pointer"
+          style={{
+            background: hasUpdateAvailable ? 'var(--manim-emerald-soft)' : 'var(--bg-canvas)',
+            borderColor: hasUpdateAvailable ? 'var(--manim-emerald)' : 'var(--border-subtle)',
+            color: hasUpdateAvailable ? 'var(--manim-emerald)' : 'var(--text-secondary)',
+          }}
+        >
+          <ArrowUpCircle className="w-4 h-4" />
+          {hasUpdateAvailable && (
+            <span
+              className="absolute -top-0.5 -right-0.5 w-2.5 h-2.5 rounded-full animate-rec-blink"
+              style={{
+                background: 'var(--manim-emerald)',
+                boxShadow: '0 0 8px var(--manim-emerald)',
+              }}
+            />
+          )}
+        </button>
 
         {/* Presentation Mode Toggle */}
         <button

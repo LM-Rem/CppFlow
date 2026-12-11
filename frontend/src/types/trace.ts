@@ -275,3 +275,97 @@ export interface HoverInspectTarget {
   fields: Array<{ label: string; value: string; accent?: boolean }>;
   changeInfo?: { oldVal: string; newVal: string } | null;
 }
+
+export interface RecentFileItem {
+  path: string;
+  name: string;
+  directory: string;
+  last_opened: number;
+  last_action: 'open' | 'save';
+  size_bytes: number;
+  exists: boolean;
+}
+
+export interface RecentFilesResponse {
+  files: RecentFileItem[];
+  dialog_supported: boolean;
+}
+
+export interface FileActionResponse {
+  ok: boolean;
+  cancelled: boolean;
+  dialog_supported: boolean;
+  error?: string | null;
+  path?: string | null;
+  name?: string | null;
+  directory?: string | null;
+  content?: string | null;
+  encoding: string;
+  size_bytes: number;
+  modified_at?: number | null;
+  recent_files: RecentFileItem[];
+}
+
+export interface EditorDocumentState {
+  /** Absolute disk path when bound to a real local file; null for presets or unsaved buffers */
+  path: string | null;
+  /** Display file name, e.g. quicksort.cpp or untitled.cpp */
+  name: string;
+  /** Parent directory for display & initial dialog folder */
+  directory: string | null;
+  /** Source of the current buffer */
+  source: 'preset' | 'file' | 'untitled';
+  /** Detected or saved text encoding */
+  encoding: string;
+  /** Last saved/loaded snapshot content used to compute dirty state */
+  savedContent: string;
+}
+
+export type UpdateSource = 'auto' | 'gitee' | 'github';
+
+export interface UpdateCheckResponse {
+  ok: boolean;
+  current_version: string;
+  latest_version?: string | null;
+  tag_name?: string | null;
+  has_update: boolean;
+  no_release: boolean;
+  is_portable: boolean;
+  source_used?: 'gitee' | 'github' | null;
+  release_name: string;
+  release_notes: string;
+  published_at: string;
+  release_url?: string | null;
+  asset_name?: string | null;
+  asset_kind: 'update' | 'portable' | 'none';
+  download_url?: string | null;
+  asset_size: number;
+  sha256?: string | null;
+  github_url: string;
+  gitee_url: string;
+  message: string;
+  error?: string | null;
+}
+
+export interface UpdateStatusResponse {
+  status:
+    | 'idle'
+    | 'checking'
+    | 'downloading'
+    | 'verifying'
+    | 'extracting'
+    | 'ready_to_apply'
+    | 'applying'
+    | 'error';
+  progress: number;
+  downloaded_bytes: number;
+  total_bytes: number;
+  current_version: string;
+  target_version?: string | null;
+  source?: string | null;
+  is_portable: boolean;
+  can_apply: boolean;
+  sha256_verified: boolean;
+  message: string;
+  error?: string | null;
+}
