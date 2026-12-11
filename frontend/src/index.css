@@ -1,0 +1,328 @@
+@import "tailwindcss";
+
+:root,
+[data-theme="dark"] {
+  --bg-canvas: #090d16;
+  --bg-canvas-radial: radial-gradient(circle at 42% 38%, rgba(56, 189, 248, 0.08) 0%, rgba(167, 139, 250, 0.04) 36%, rgba(9, 13, 22, 0) 72%);
+  --canvas-dot: rgba(148, 163, 184, 0.16);
+  --bg-surface: rgba(15, 22, 36, 0.84);
+  --bg-surface-solid: #0f1624;
+  --bg-elevated: rgba(23, 33, 52, 0.92);
+  --border-subtle: rgba(148, 163, 184, 0.14);
+  --border-strong: rgba(148, 163, 184, 0.28);
+  --text-primary: #f1f5f9;
+  --text-secondary: #94a3b8;
+  --text-muted: #64748b;
+
+  /* Manim Studio Luminous Palette */
+  --manim-blue: #38bdf8;
+  --manim-blue-soft: rgba(56, 189, 248, 0.16);
+  --manim-gold: #fbbf24;
+  --manim-gold-soft: rgba(251, 191, 36, 0.18);
+  --manim-emerald: #34d399;
+  --manim-emerald-soft: rgba(52, 211, 153, 0.18);
+  --manim-rose: #fb7185;
+  --manim-rose-soft: rgba(251, 113, 133, 0.18);
+  --manim-violet: #a78bfa;
+  --manim-violet-soft: rgba(167, 139, 250, 0.18);
+  --manim-cyan: #22d3ee;
+
+  --node-fill: #131d31;
+  --node-stroke: #38bdf8;
+  --node-text: #f8fafc;
+  --cell-fill: #111a2c;
+  --cell-stroke: rgba(148, 163, 184, 0.28);
+  --edge-stroke: #64748b;
+  --edge-active: #fbbf24;
+
+  --code-line-bg: rgba(56, 189, 248, 0.17);
+  --code-line-border: #38bdf8;
+  --code-line-phase-anim: rgba(251, 191, 36, 0.16);
+  --code-line-phase-anim-border: #fbbf24;
+}
+
+[data-theme="light"] {
+  --bg-canvas: #f7f5f0;
+  --bg-canvas-radial: radial-gradient(circle at 42% 38%, rgba(2, 132, 199, 0.06) 0%, rgba(217, 119, 6, 0.04) 36%, rgba(247, 245, 240, 0) 70%);
+  --canvas-dot: rgba(100, 116, 139, 0.22);
+  --bg-surface: rgba(255, 255, 255, 0.88);
+  --bg-surface-solid: #ffffff;
+  --bg-elevated: rgba(255, 255, 255, 0.96);
+  --border-subtle: rgba(15, 23, 42, 0.1);
+  --border-strong: rgba(15, 23, 42, 0.22);
+  --text-primary: #18181b;
+  --text-secondary: #52525b;
+  --text-muted: #71717a;
+
+  /* Editorial Lecture Light Palette */
+  --manim-blue: #0284c7;
+  --manim-blue-soft: rgba(2, 132, 199, 0.12);
+  --manim-gold: #d97706;
+  --manim-gold-soft: rgba(217, 119, 6, 0.14);
+  --manim-emerald: #059669;
+  --manim-emerald-soft: rgba(5, 150, 105, 0.13);
+  --manim-rose: #e11d48;
+  --manim-rose-soft: rgba(225, 29, 72, 0.12);
+  --manim-violet: #7c3aed;
+  --manim-violet-soft: rgba(124, 58, 237, 0.12);
+  --manim-cyan: #0891b2;
+
+  --node-fill: #ffffff;
+  --node-stroke: #0284c7;
+  --node-text: #0f172a;
+  --cell-fill: #ffffff;
+  --cell-stroke: rgba(15, 23, 42, 0.18);
+  --edge-stroke: #94a3b8;
+  --edge-active: #d97706;
+
+  --code-line-bg: rgba(2, 132, 199, 0.13);
+  --code-line-border: #0284c7;
+  --code-line-phase-anim: rgba(217, 119, 6, 0.15);
+  --code-line-phase-anim-border: #d97706;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background-color: var(--bg-canvas);
+  color: var(--text-primary);
+  font-family: "Plus Jakarta Sans", "Noto Sans SC", -apple-system, BlinkMacSystemFont, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+.font-mono-code {
+  font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Consolas, monospace;
+}
+
+/* Canvas ambient backdrop */
+.cppflow-canvas-bg {
+  background-color: var(--bg-canvas);
+  background-image:
+    var(--bg-canvas-radial),
+    radial-gradient(var(--canvas-dot) 1.15px, transparent 1.15px);
+  background-size: 100% 100%, 26px 26px;
+}
+
+/* Glass panel surface */
+.glass-panel {
+  background: var(--bg-surface);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  border: 1px solid var(--border-subtle);
+}
+
+/* Smooth Manim-style SVG transitions */
+.svg-smooth-pos {
+  transition: transform 420ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.svg-dragging {
+  transition: none !important;
+}
+
+/* Manim stroke draw-in animation */
+@keyframes manimDrawStroke {
+  from {
+    stroke-dashoffset: 600;
+    opacity: 0.25;
+  }
+  to {
+    stroke-dashoffset: 0;
+    opacity: 1;
+  }
+}
+
+.animate-manim-draw {
+  stroke-dasharray: 600;
+  animation: manimDrawStroke 520ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+/* Node bloom / creation */
+@keyframes manimBloom {
+  0% {
+    transform: scale(0.35);
+    opacity: 0;
+  }
+  65% {
+    transform: scale(1.12);
+    opacity: 1;
+  }
+  100% {
+    transform: scale(1);
+    opacity: 1;
+  }
+}
+
+.animate-manim-bloom {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: manimBloom 460ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+/* Value update glow pulse & double shockwave */
+@keyframes manimPulseRing {
+  0% {
+    transform: scale(0.88);
+    opacity: 0.95;
+  }
+  100% {
+    transform: scale(1.78);
+    opacity: 0;
+  }
+}
+
+.animate-pulse-ring {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: manimPulseRing 720ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.animate-pulse-ring-delayed {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: manimPulseRing 860ms cubic-bezier(0.16, 1, 0.3, 1) 120ms forwards;
+}
+
+/* Dramatic condition verdict pop (True) & recoil shake (False) */
+@keyframes manimVerdictPop {
+  0% {
+    transform: scale(0.76) translateY(-4px);
+    opacity: 0;
+  }
+  55% {
+    transform: scale(1.06) translateY(0);
+    opacity: 1;
+  }
+  100% {
+    transform: scale(1) translateY(0);
+    opacity: 1;
+  }
+}
+
+@keyframes manimVerdictShake {
+  0% {
+    transform: scale(0.82);
+    opacity: 0;
+  }
+  30% {
+    transform: scale(1.04) translateX(-5px);
+    opacity: 1;
+  }
+  55% {
+    transform: translateX(5px);
+  }
+  75% {
+    transform: translateX(-3px);
+  }
+  100% {
+    transform: scale(1) translateX(0);
+    opacity: 1;
+  }
+}
+
+.animate-verdict-true {
+  animation: manimVerdictPop 380ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.animate-verdict-false {
+  animation: manimVerdictShake 420ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+/* Broken pointer snap & dissolve */
+@keyframes manimSnapBreak {
+  0% {
+    opacity: 0.95;
+    stroke-dashoffset: 0;
+  }
+  45% {
+    opacity: 0.85;
+  }
+  100% {
+    opacity: 0;
+    stroke-dashoffset: 28;
+  }
+}
+
+.animate-snap-break {
+  stroke-dasharray: 6 5;
+  animation: manimSnapBreak 680ms ease-out forwards;
+}
+
+/* Monaco inline condition verdict tags */
+.cppflow-verdict-true-after::after {
+  content: "  ✓ 成立";
+  color: #34d399;
+  font-weight: 700;
+  font-size: 11px;
+  padding: 1px 6px;
+  margin-left: 8px;
+  border-radius: 6px;
+  background: rgba(52, 211, 153, 0.16);
+}
+
+.cppflow-verdict-false-after::after {
+  content: "  ✗ 不成立";
+  color: #fb7185;
+  font-weight: 700;
+  font-size: 11px;
+  padding: 1px 6px;
+  margin-left: 8px;
+  border-radius: 6px;
+  background: rgba(251, 113, 133, 0.16);
+}
+
+/* Monaco active line smooth highlight decorations */
+.cppflow-active-line-glide {
+  background: var(--code-line-bg) !important;
+  border-left: 3px solid var(--code-line-border) !important;
+  transition: background-color 180ms ease;
+}
+
+.cppflow-active-line-animate {
+  background: var(--code-line-phase-anim) !important;
+  border-left: 3px solid var(--code-line-phase-anim-border) !important;
+  transition: background-color 220ms ease;
+}
+
+.cppflow-gutter-arrow {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.cppflow-gutter-arrow::before {
+  content: "";
+  width: 0;
+  height: 0;
+  border-top: 5px solid transparent;
+  border-bottom: 5px solid transparent;
+  border-left: 8px solid var(--manim-blue);
+  filter: drop-shadow(0 0 6px var(--manim-blue));
+}
+
+.cppflow-gutter-arrow-anim::before {
+  border-left-color: var(--manim-gold);
+  filter: drop-shadow(0 0 8px var(--manim-gold));
+}
+
+/* Custom sleek scrollbars */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: var(--border-strong);
+  border-radius: 999px;
+}

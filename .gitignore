@@ -1,0 +1,55 @@
+# Node / Frontend (Vite + React + TypeScript)
+node_modules/
+frontend/node_modules/
+frontend/dist/
+frontend/dist-ssr/
+*.local
+*.tsbuildinfo
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+
+# Python / Backend (FastAPI + Uvicorn)
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.venv/
+venv/
+env/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# C++ / MinGW / GDB temporary build & trace artifacts
+*.exe
+*.out
+*.o
+*.obj
+*.pdb
+*.ilk
+trace_raw.json
+program_stdout.txt
+program_stdin.txt
+cppflow_*/
+
+# Environment & Secrets
+.env
+.env.*
+!.env.example
+
+# IDE / Editors
+.vscode/*
+!.vscode/extensions.json
+.idea/
+*.suo
+*.ntvs*
+*.njsproj
+*.sln
+*.sw?
+
+# OS generated files
+.DS_Store
+Thumbs.db
+desktop.ini
