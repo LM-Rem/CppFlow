@@ -34,7 +34,7 @@ VALID_HINT_MAP = {
 }
 
 CURSOR_NAME_HINTS = {
-    "i", "j", "k", "l", "r", "left", "right", "mid", "low", "high",
+    "i", "j", "k", "l", "r", "c", "row", "col", "left", "right", "mid", "low", "high",
     "lo", "hi", "pivot", "pivotIdx", "p", "q", "idx", "pos", "slow",
     "fast", "start", "end", "front", "rear", "top", "u", "v", "cur", "curr",
 }
@@ -231,6 +231,7 @@ def build_visual_entities_and_cursors(
     pointer_vars: List[Tuple[str, str, Optional[str], str]] = []  # (scope, name, target_addr, cpp_type)
     scalar_ints_active: List[Tuple[str, int, str]] = []  # (name, value, scope)
     array_entity_ids: List[Tuple[str, int]] = []  # (entity_id, length)
+    matrix_entity_ids: List[Tuple[str, int, int]] = []  # (entity_id, rows, cols)
     graph_entity_ids: List[Tuple[str, int]] = []  # (entity_id, node_count)
 
     # First pass: containers & structs across frames (outer -> inner)
@@ -293,8 +294,34 @@ def build_visual_entities_and_cursors(
                         "data": {"rows": rows},
                         "viz_hint": hint,
                     })
+                    n_cols = max((len(r) for r in rows if isinstance(r, list)), default=0)
+                    matrix_entity_ids.append((eid, len(rows), n_cols))
             elif vkind == "array":
-                elems = var.get("elements") or []
+                raw_elems = var.get("elements") or []
+                # Enrich pointer elements pointing to heap nodes with human-readable node values!
+                elems = []
+                for el in raw_elems:
+                    if isinstance(el, dict) and el.get("__ptr__"):
+                        paddr = el.get("addr")
+                        hnode = heap.get(paddr) if paddr else None
+                        if hnode:
+                            sub_label = None
+                            for fd in hnode.get("fields", []):
+                                if fd.get("name", "").lower() in ("ch", "char", "label", "symbol") and not fd.get("is_pointer"):
+                                    fv = str(fd.get("value", "")).strip("'")
+                                    if fv and fv != "#":
+                                        sub_label = fv
+                                        break
+                            elems.append({
+                                **el,
+                                "heap_value": hnode.get("display_value"),
+                                "heap_type": hnode.get("type"),
+                                "heap_sub": sub_label,
+                            })
+                        else:
+                            elems.append(el)
+                    else:
+                        elems.append(el)
                 final_kind = hint if hint in ("array", "stack", "queue", "set") else "array"
                 entities.append({
                     "id": eid,
@@ -310,7 +337,30 @@ def build_visual_entities_and_cursors(
                 if final_kind == "array":
                     array_entity_ids.append((eid, len(elems)))
             elif vkind in ("stack", "queue", "set"):
-                elems = var.get("elements") or []
+                raw_elems = var.get("elements") or []
+                elems = []
+                for el in raw_elems:
+                    if isinstance(el, dict) and el.get("__ptr__"):
+                        paddr = el.get("addr")
+                        hnode = heap.get(paddr) if paddr else None
+                        if hnode:
+                            sub_label = None
+                            for fd in hnode.get("fields", []):
+                                if fd.get("name", "").lower() in ("ch", "char", "label", "symbol") and not fd.get("is_pointer"):
+                                    fv = str(fd.get("value", "")).strip("'")
+                                    if fv and fv != "#":
+                                        sub_label = fv
+                                        break
+                            elems.append({
+                                **el,
+                                "heap_value": hnode.get("display_value"),
+                                "heap_type": hnode.get("type"),
+                                "heap_sub": sub_label,
+                            })
+                        else:
+                            elems.append(el)
+                    else:
+                        elems.append(el)
                 entities.append({
                     "id": eid,
                     "name": vname,
@@ -424,8 +474,10 @@ def build_visual_entities_and_cursors(
         active_scope = f"{frames[-1]['func']}#{frames[-1]['depth']}" if frames[-1]["depth"] > 0 else frames[-1]["func"]
         comp_pointers = []
         seen_ptr_keys = set()
-        # Show active frame pointers first, then main's head/root if different
+        # Show active frame pointers first, then main's head/root if different (never show implicit `this`)
         for p_scope, p_name, p_tgt, _ in matching_ptrs:
+            if p_name == "this":
+                continue
             if p_scope != active_scope and p_name.lower() not in ("head", "root", "tail"):
                 continue
             pk = f"{p_scope}:{p_name}"
@@ -480,6 +532,7 @@ def build_visual_entities_and_cursors(
                 break
 
     primary_graph = graph_entity_ids[0] if graph_entity_ids else None
+    primary_matrix = matrix_entity_ids[0] if matrix_entity_ids else None
 
     for cname, cval, cscope in scalar_ints_active:
         low = cname.lower()
@@ -495,7 +548,27 @@ def build_visual_entities_and_cursors(
                     "scope": cscope,
                 })
                 continue
-        if primary_array and -1 <= cval <= primary_array[1]:
+        if primary_matrix:
+            m_eid, m_rows, m_cols = primary_matrix
+            if low in ("i", "r", "row") and 0 <= cval < m_rows:
+                cursors.append({
+                    "name": cname,
+                    "value": cval,
+                    "entity_id": m_eid,
+                    "target_kind": "matrix_row",
+                    "scope": cscope,
+                })
+                continue
+            if low in ("j", "c", "col") and 0 <= cval < m_cols:
+                cursors.append({
+                    "name": cname,
+                    "value": cval,
+                    "entity_id": m_eid,
+                    "target_kind": "matrix_col",
+                    "scope": cscope,
+                })
+                continue
+        if primary_array and low not in ("c", "row", "col") and -1 <= cval <= primary_array[1]:
             cursors.append({
                 "name": cname,
                 "value": cval,
@@ -524,38 +597,135 @@ def build_visual_entities_and_cursors(
     return entities, cursors
 
 
+UNINIT_SENTINELS = {
+    -1163005939,  # 0xbaadf00d (Windows LocalAlloc / Debug Heap)
+    -842150451,   # 0xcdcdcdcd (MSVC/MinGW uninit heap)
+    -858993460,   # 0xcccccccc (uninit stack)
+    -572662307,   # 0xdddddddd (freed heap)
+    -17891602,    # 0xfeeefeee (HeapFree)
+    3131961357,   # unsigned 0xbaadf00d
+    3452816845,   # unsigned 0xcdcdcdcd
+}
+
+
+def _is_uninit_sentinel(val: Any) -> bool:
+    if isinstance(val, int) and val in UNINIT_SENTINELS:
+        return True
+    if isinstance(val, str):
+        s = val.strip()
+        if s.lstrip("-").isdigit():
+            try:
+                return int(s) in UNINIT_SENTINELS
+            except ValueError:
+                return False
+    return False
+
+
+def _is_ctor_func(func_name: str) -> bool:
+    if "::" not in func_name:
+        return False
+    parts = [p.split("<")[0].strip() for p in func_name.split("::")]
+    return len(parts) >= 2 and parts[-1] == parts[-2]
+
+
+def _fmt_val(val: Any, heap: Optional[Dict[str, Any]] = None) -> str:
+    """Format any C++ value / enriched pointer dict / INF into crisp human-readable Chinese narration text."""
+    if val is None:
+        return "nullptr"
+    if isinstance(val, bool):
+        return "true" if val else "false"
+    if isinstance(val, dict):
+        if val.get("__ptr__"):
+            hv = val.get("heap_value")
+            sub = val.get("heap_sub")
+            if hv is not None:
+                return f"节点({hv},'{sub}')" if sub else f"节点({hv})"
+            addr = val.get("addr")
+            if addr and heap and addr in heap:
+                return f"节点({heap[addr].get('display_value', addr[-5:])})"
+            if not addr or addr == "0x0":
+                return "nullptr"
+            return f"*{addr[-5:]}"
+        return str(val.get("display", "..."))
+    if isinstance(val, int):
+        if val >= 999999:
+            return "∞"
+        if val <= -999999:
+            return "-∞"
+        return str(val)
+    if isinstance(val, list):
+        if len(val) == 2 and not isinstance(val[0], (list, dict)):
+            return f"({val[0]}, {val[1]})"
+        return f"[{len(val)}]"
+    if isinstance(val, str):
+        if val.startswith("0x") and heap and val in heap:
+            return f"节点({heap[val].get('display_value', val[-5:])})"
+        if val == "0x0":
+            return "nullptr"
+        if len(val) > 20:
+            return val[:18] + "…"
+        return val
+    return str(val)
+
+
 def compute_step_diffs(
     prev_step: Optional[Dict[str, Any]],
     curr_step: Dict[str, Any],
     executed_code_line: str,
 ) -> Tuple[List[Dict[str, Any]], str]:
-    """Compare two consecutive analyzed states and emit semantic DiffEvents + Chinese narration."""
+    """Compare two consecutive analyzed states and emit semantic DiffEvents + crisp Chinese narration."""
     diffs: List[Dict[str, Any]] = []
-    narration_parts: List[str] = []
+    # Separate high-signal data mutations from low-signal call/return boilerplate so narrations stay concise!
+    data_narrations: List[str] = []
+    flow_narrations: List[str] = []
+    scalar_narrations: List[str] = []
 
     if prev_step is None:
         return diffs, f"程序启动，进入 {curr_step['func']}()"
 
+    prev_heap = prev_step.get("heap", {})
+    curr_heap = curr_step.get("heap", {})
+    merged_heap = {**prev_heap, **curr_heap}
+
     # 1. Function call / return
     prev_frames = prev_step.get("frames", [])
     curr_frames = curr_step.get("frames", [])
+    returned_from_ctor = False
     if len(curr_frames) > len(prev_frames):
         nf = curr_frames[-1]
-        args_str = ", ".join(f"{v['name']}={v['display_value']}" for v in nf.get("locals", [])[:4])
+        is_ctor = _is_ctor_func(nf["func"])
+        arg_items = []
+        for v in nf.get("locals", []):
+            if v["name"] == "this":
+                continue
+            if v["kind"] == "pointer":
+                val_s = _fmt_val(v.get("target_addr"), merged_heap)
+            else:
+                val_s = _fmt_val(v.get("value") if v["kind"] == "scalar" else v["display_value"], merged_heap)
+            arg_items.append(f"{v['name']}={val_s}")
+            if len(arg_items) >= 3:
+                break
+        args_str = ", ".join(arg_items)
+        short_fn = nf["func"].split("::")[-1] if is_ctor else nf["func"]
         diffs.append({
             "kind": "CALL_FUNC",
-            "label": f"{nf['func']}({args_str})",
+            "label": f"{short_fn}({args_str})",
             "new_value": nf["func"],
         })
-        narration_parts.append(f"调用函数 {nf['func']}({args_str})")
+        if is_ctor:
+            flow_narrations.append(f"构造新节点 {short_fn}({args_str})")
+        else:
+            flow_narrations.append(f"调用 {short_fn}({args_str})")
     elif len(curr_frames) < len(prev_frames):
         of = prev_frames[-1]
+        returned_from_ctor = _is_ctor_func(of["func"])
         diffs.append({
             "kind": "RETURN_FUNC",
             "label": f"返回 {of['func']}()",
             "old_value": of["func"],
         })
-        narration_parts.append(f"从 {of['func']}() 返回")
+        if not returned_from_ctor:
+            flow_narrations.append(f"从 {of['func']}() 返回")
 
     # 2. Entity-level diffs
     prev_ents = {e["id"]: e for e in prev_step.get("entities", [])}
@@ -572,7 +742,7 @@ def compute_step_diffs(
                 "entity_id": eid,
                 "label": f"创建 {name}",
             })
-            narration_parts.append(f"初始化数据结构 {name}")
+            data_narrations.append(f"初始化 {name}")
             continue
 
         if kind == "array":
@@ -580,27 +750,36 @@ def compute_step_diffs(
             c_arr = cent["data"].get("elements", [])
             if len(c_arr) > len(p_arr):
                 for idx in range(len(p_arr), len(c_arr)):
+                    fval = _fmt_val(c_arr[idx], merged_heap)
                     diffs.append({
                         "kind": "ARRAY_PUSH",
                         "entity_id": eid,
                         "index": idx,
                         "new_value": c_arr[idx],
-                        "label": f"{name}.push_back({c_arr[idx]})",
+                        "label": f"{name}.push_back({fval})",
                     })
-                narration_parts.append(f"{name} 尾部追加元素 {c_arr[-1]}")
+                data_narrations.append(f"{name} 尾部追加 {_fmt_val(c_arr[-1], merged_heap)}")
             elif len(c_arr) < len(p_arr):
+                # Detect exact removed element (handles both pop_back and middle erase like forest.erase!)
+                removed_idx = len(p_arr) - 1
+                for idx in range(len(c_arr)):
+                    if p_arr[idx] != c_arr[idx]:
+                        removed_idx = idx
+                        break
+                fval = _fmt_val(p_arr[removed_idx], merged_heap)
                 diffs.append({
                     "kind": "ARRAY_POP",
                     "entity_id": eid,
-                    "index": len(p_arr) - 1,
-                    "old_value": p_arr[-1],
-                    "label": f"{name}.pop_back()",
+                    "index": removed_idx,
+                    "old_value": p_arr[removed_idx],
+                    "label": f"{name}.erase({fval})",
                 })
-                narration_parts.append(f"{name} 弹出末尾元素 {p_arr[-1]}")
+                data_narrations.append(f"从 {name} 移除 {fval}")
             else:
                 changed = [i for i in range(len(c_arr)) if c_arr[i] != p_arr[i]]
                 if len(changed) == 2 and c_arr[changed[0]] == p_arr[changed[1]] and c_arr[changed[1]] == p_arr[changed[0]]:
                     i1, i2 = changed
+                    v1, v2 = _fmt_val(p_arr[i1], merged_heap), _fmt_val(p_arr[i2], merged_heap)
                     diffs.append({
                         "kind": "ARRAY_SWAP",
                         "entity_id": eid,
@@ -610,18 +789,19 @@ def compute_step_diffs(
                         "new_value": p_arr[i2],
                         "label": f"交换 {name}[{i1}] 与 {name}[{i2}]",
                     })
-                    narration_parts.append(f"交换 {name}[{i1}] ({p_arr[i1]}) 与 {name}[{i2}] ({p_arr[i2]})")
+                    data_narrations.append(f"交换 {name}[{i1}]({v1}) 与 {name}[{i2}]({v2})")
                 else:
                     for i in changed:
+                        ov, nv = _fmt_val(p_arr[i], merged_heap), _fmt_val(c_arr[i], merged_heap)
                         diffs.append({
                             "kind": "ARRAY_SET",
                             "entity_id": eid,
                             "index": i,
                             "old_value": p_arr[i],
                             "new_value": c_arr[i],
-                            "label": f"{name}[{i}] = {c_arr[i]}",
+                            "label": f"{name}[{i}] = {nv}",
                         })
-                        narration_parts.append(f"更新 {name}[{i}]：{p_arr[i]} → {c_arr[i]}")
+                        data_narrations.append(f"更新 {name}[{i}]：{ov} → {nv}")
 
         elif kind == "matrix":
             p_rows = pent["data"].get("rows", [])
@@ -629,6 +809,7 @@ def compute_step_diffs(
             for r in range(min(len(p_rows), len(c_rows))):
                 for c in range(min(len(p_rows[r]), len(c_rows[r]))):
                     if c_rows[r][c] != p_rows[r][c]:
+                        ov, nv = _fmt_val(p_rows[r][c], merged_heap), _fmt_val(c_rows[r][c], merged_heap)
                         diffs.append({
                             "kind": "MATRIX_SET",
                             "entity_id": eid,
@@ -636,23 +817,25 @@ def compute_step_diffs(
                             "col": c,
                             "old_value": p_rows[r][c],
                             "new_value": c_rows[r][c],
-                            "label": f"{name}[{r}][{c}] = {c_rows[r][c]}",
+                            "label": f"{name}[{r}][{c}] = {nv}",
                         })
-                        narration_parts.append(f"状态转移 {name}[{r}][{c}]：{p_rows[r][c]} → {c_rows[r][c]}")
+                        data_narrations.append(f"状态转移 {name}[{r}][{c}]：{ov} → {nv}")
 
         elif kind == "stack":
             p_arr = pent["data"].get("elements", [])
             c_arr = cent["data"].get("elements", [])
             if len(c_arr) > len(p_arr):
+                fv = _fmt_val(c_arr[-1], merged_heap)
                 diffs.append({
                     "kind": "STACK_PUSH",
                     "entity_id": eid,
                     "index": len(c_arr) - 1,
                     "new_value": c_arr[-1],
-                    "label": f"{name}.push({c_arr[-1]})",
+                    "label": f"{name}.push({fv})",
                 })
-                narration_parts.append(f"元素 {c_arr[-1]} 压入栈 {name}")
+                data_narrations.append(f"{fv} 压入栈 {name}")
             elif len(c_arr) < len(p_arr):
+                fv = _fmt_val(p_arr[-1], merged_heap)
                 diffs.append({
                     "kind": "STACK_POP",
                     "entity_id": eid,
@@ -660,21 +843,23 @@ def compute_step_diffs(
                     "old_value": p_arr[-1],
                     "label": f"{name}.pop()",
                 })
-                narration_parts.append(f"栈顶元素 {p_arr[-1]} 从 {name} 弹出")
+                data_narrations.append(f"栈顶 {fv} 从 {name} 弹出")
 
         elif kind == "queue":
             p_arr = pent["data"].get("elements", [])
             c_arr = cent["data"].get("elements", [])
             if len(c_arr) > len(p_arr):
+                fv = _fmt_val(c_arr[-1], merged_heap)
                 diffs.append({
                     "kind": "QUEUE_ENQUEUE",
                     "entity_id": eid,
                     "index": len(c_arr) - 1,
                     "new_value": c_arr[-1],
-                    "label": f"{name}.push({c_arr[-1]})",
+                    "label": f"{name}.push({fv})",
                 })
-                narration_parts.append(f"元素 {c_arr[-1]} 进入队列 {name}")
+                data_narrations.append(f"{fv} 进入队列 {name}")
             elif len(c_arr) < len(p_arr):
+                fv = _fmt_val(p_arr[0], merged_heap)
                 diffs.append({
                     "kind": "QUEUE_DEQUEUE",
                     "entity_id": eid,
@@ -682,31 +867,33 @@ def compute_step_diffs(
                     "old_value": p_arr[0],
                     "label": f"{name}.pop()",
                 })
-                narration_parts.append(f"队首元素 {p_arr[0]} 从 {name} 出队")
+                data_narrations.append(f"队首 {fv} 从 {name} 出队")
 
         elif kind == "hash_map":
             p_map = {str(e["key"]): e["value"] for e in pent["data"].get("entries", [])}
             c_map = {str(e["key"]): e["value"] for e in cent["data"].get("entries", [])}
             for k, v in c_map.items():
+                fv = _fmt_val(v, merged_heap)
                 if k not in p_map:
                     diffs.append({
                         "kind": "MAP_SET",
                         "entity_id": eid,
                         "key": k,
                         "new_value": v,
-                        "label": f"{name}[{k}] = {v}",
+                        "label": f"{name}[{k}] = {fv}",
                     })
-                    narration_parts.append(f"哈希表 {name} 插入键 {k} → {v}")
+                    data_narrations.append(f"哈希表 {name} 插入 {k} → {fv}")
                 elif p_map[k] != v:
+                    ov = _fmt_val(p_map[k], merged_heap)
                     diffs.append({
                         "kind": "MAP_SET",
                         "entity_id": eid,
                         "key": k,
                         "old_value": p_map[k],
                         "new_value": v,
-                        "label": f"{name}[{k}] = {v}",
+                        "label": f"{name}[{k}] = {fv}",
                     })
-                    narration_parts.append(f"哈希表 {name}[{k}] 更新：{p_map[k]} → {v}")
+                    data_narrations.append(f"哈希表 {name}[{k}] 更新：{ov} → {fv}")
             for k in p_map:
                 if k not in c_map:
                     diffs.append({
@@ -716,13 +903,15 @@ def compute_step_diffs(
                         "old_value": p_map[k],
                         "label": f"{name}.erase({k})",
                     })
-                    narration_parts.append(f"哈希表 {name} 移除键 {k}")
+                    data_narrations.append(f"哈希表 {name} 移除键 {k}")
 
         elif kind in ("linked_list", "doubly_linked_list", "binary_tree", "graph") and eid.startswith("heap:"):
             p_nodes = {n["id"]: n for n in pent["data"].get("nodes", [])}
             c_nodes = {n["id"]: n for n in cent["data"].get("nodes", [])}
             for nid, cn in c_nodes.items():
                 if nid not in p_nodes:
+                    if _is_uninit_sentinel(cn["value"]):
+                        continue
                     diffs.append({
                         "kind": "NODE_CREATE",
                         "entity_id": eid,
@@ -730,24 +919,36 @@ def compute_step_diffs(
                         "new_value": cn["value"],
                         "label": f"新建节点({cn['value']})",
                     })
-                    narration_parts.append(f"在堆区创建新节点 ({cn['value']})")
+                    data_narrations.append(f"创建新节点 ({cn['value']})")
                 else:
                     pn = p_nodes[nid]
-                    if pn["value"] != cn["value"]:
-                        diffs.append({
-                            "kind": "NODE_UPDATE",
-                            "entity_id": eid,
-                            "target_id": nid,
-                            "old_value": pn["value"],
-                            "new_value": cn["value"],
-                            "label": f"节点值 {pn['value']} → {cn['value']}",
-                        })
-                        narration_parts.append(f"修改节点值：{pn['value']} → {cn['value']}")
+                    if pn["value"] != cn["value"] and not _is_uninit_sentinel(cn["value"]):
+                        if _is_uninit_sentinel(pn["value"]):
+                            # Newly allocated heap memory just initialized by constructor!
+                            diffs.append({
+                                "kind": "NODE_CREATE",
+                                "entity_id": eid,
+                                "target_id": nid,
+                                "new_value": cn["value"],
+                                "label": f"初始化节点({cn['value']})",
+                            })
+                            if not data_narrations:
+                                data_narrations.append(f"初始化节点 ({cn['value']})")
+                        else:
+                            diffs.append({
+                                "kind": "NODE_UPDATE",
+                                "entity_id": eid,
+                                "target_id": nid,
+                                "old_value": pn["value"],
+                                "new_value": cn["value"],
+                                "label": f"节点值 {pn['value']} → {cn['value']}",
+                            })
+                            data_narrations.append(f"修改节点值：{pn['value']} → {cn['value']}")
                     # Check pointer field changes
                     for fname, new_tgt in cn.get("pointers", {}).items():
                         old_tgt = pn.get("pointers", {}).get(fname)
-                        if old_tgt != new_tgt:
-                            tgt_label = c_nodes[new_tgt]["value"] if new_tgt in c_nodes else "nullptr"
+                        if old_tgt != new_tgt and not _is_uninit_sentinel(cn["value"]):
+                            tgt_label = f"节点({c_nodes[new_tgt]['value']})" if new_tgt in c_nodes else "nullptr"
                             diffs.append({
                                 "kind": "POINTER_REWIRE",
                                 "entity_id": eid,
@@ -758,7 +959,8 @@ def compute_step_diffs(
                                 "new_value": new_tgt,
                                 "label": f"({cn['value']})->{fname} → {tgt_label}",
                             })
-                            narration_parts.append(f"重连指针：节点({cn['value']})->{fname} 指向 {tgt_label}")
+                            if not returned_from_ctor:
+                                data_narrations.append(f"节点({cn['value']})->{fname} 指向 {tgt_label}")
 
             # Check stack pointer re-assignments pointing into this structure
             p_ptrs = {f"{p['scope']}:{p['name']}": p["target"] for p in pent["data"].get("pointers", [])}
@@ -767,7 +969,7 @@ def compute_step_diffs(
                 old_tgt = p_ptrs.get(pk)
                 if old_tgt != new_tgt:
                     pname = pk.split(":")[-1]
-                    tgt_label = c_nodes[new_tgt]["value"] if new_tgt in c_nodes else "nullptr"
+                    tgt_label = f"节点({c_nodes[new_tgt]['value']})" if new_tgt in c_nodes else "nullptr"
                     diffs.append({
                         "kind": "POINTER_REWIRE",
                         "entity_id": eid,
@@ -778,7 +980,7 @@ def compute_step_diffs(
                         "new_value": new_tgt,
                         "label": f"{pname} → {tgt_label}",
                     })
-                    narration_parts.append(f"指针 {pname} 移动指向 {tgt_label}")
+                    data_narrations.append(f"指针 {pname} 指向 {tgt_label}")
 
     # 3. Active frame scalar variable changes
     if prev_frames and curr_frames and prev_frames[-1]["id"] == curr_frames[-1]["id"]:
@@ -786,24 +988,25 @@ def compute_step_diffs(
         c_locals = {v["name"]: v for v in curr_frames[-1].get("locals", []) if v["kind"] == "scalar"}
         for vname, cv in c_locals.items():
             pv = p_locals.get(vname)
+            cv_fmt = _fmt_val(cv["value"], merged_heap)
             if pv is None:
                 diffs.append({
                     "kind": "CREATE_VAR",
                     "target_id": vname,
                     "new_value": cv["value"],
-                    "label": f"{vname} = {cv['display_value']}",
+                    "label": f"{vname} = {cv_fmt}",
                 })
-                if not narration_parts:
-                    narration_parts.append(f"声明变量 {vname} = {cv['display_value']}")
+                scalar_narrations.append(f"声明 {vname} = {cv_fmt}")
             elif pv["value"] != cv["value"]:
+                pv_fmt = _fmt_val(pv["value"], merged_heap)
                 diffs.append({
                     "kind": "SET_VALUE",
                     "target_id": vname,
                     "old_value": pv["value"],
                     "new_value": cv["value"],
-                    "label": f"{vname}: {pv['display_value']} → {cv['display_value']}",
+                    "label": f"{vname}: {pv_fmt} → {cv_fmt}",
                 })
-                narration_parts.append(f"变量 {vname} 更新：{pv['display_value']} → {cv['display_value']}")
+                scalar_narrations.append(f"{vname}：{pv_fmt} → {cv_fmt}")
 
     # 4. Stdout delta
     if curr_step.get("stdout_delta"):
@@ -814,26 +1017,45 @@ def compute_step_diffs(
                 "new_value": txt,
                 "label": f"输出: {txt}",
             })
-            narration_parts.append(f"控制台输出：{txt}")
+            data_narrations.append(f"输出：{txt}")
 
-    # 5. Fallback heuristic narration from the executed C++ statement (e.g. if/while comparison)
-    if not narration_parts:
+    # Combine with priority: high-signal data mutations first, then function flow, then scalars (max 2 concise clauses!)
+    ordered_parts: List[str] = []
+    if data_narrations:
+        ordered_parts.extend(data_narrations)
+        if flow_narrations and not returned_from_ctor and len(ordered_parts) < 2:
+            ordered_parts.extend(flow_narrations[:1])
+    elif flow_narrations:
+        ordered_parts.extend(flow_narrations)
+        if scalar_narrations and len(ordered_parts) < 2:
+            ordered_parts.extend(scalar_narrations[:1])
+    elif scalar_narrations:
+        ordered_parts.extend(scalar_narrations)
+
+    # Deduplicate while preserving order
+    unique_parts: List[str] = []
+    for p in ordered_parts:
+        if p not in unique_parts:
+            unique_parts.append(p)
+
+    # 5. Fallback heuristic narration from the executed C++ statement
+    if not unique_parts:
         clean_stmt = executed_code_line.strip()
         if clean_stmt.startswith("if") or clean_stmt.startswith("else if"):
             cond = re.sub(r"^else\s+", "", clean_stmt)
             diffs.append({"kind": "COMPARE", "label": cond})
-            narration_parts.append(f"条件判断：{cond}")
+            unique_parts.append(f"条件判断：{cond}")
         elif clean_stmt.startswith("while") or clean_stmt.startswith("for"):
             diffs.append({"kind": "COMPARE", "label": clean_stmt})
-            narration_parts.append(f"循环推进：{clean_stmt}")
+            unique_parts.append(f"循环推进：{clean_stmt}")
         elif clean_stmt.startswith("return"):
-            narration_parts.append(f"准备返回：{clean_stmt}")
+            unique_parts.append(f"准备返回：{clean_stmt}")
         elif clean_stmt:
-            narration_parts.append(f"执行：{clean_stmt}")
+            unique_parts.append(f"执行：{clean_stmt}")
         else:
-            narration_parts.append(f"执行第 {curr_step['line']} 行")
+            unique_parts.append(f"执行第 {curr_step['line']} 行")
 
-    narration = "；".join(narration_parts[:3])
+    narration = "；".join(unique_parts[:2])
     return diffs, narration
 
 
@@ -948,7 +1170,11 @@ def analyze_raw_trace(raw_trace: Dict[str, Any], code: str) -> Dict[str, Any]:
             narration = interpolate_template(custom_step_tpl, prev_env)
         elif condition:
             mark = "✓ 成立" if condition["result"] else "✗ 不成立"
-            narration = f"{condition['evaluated_expr']} → {mark}：{condition['verdict_text']}"
+            vt = condition["verdict_text"]
+            if vt.startswith("成立") or vt.startswith("不成立"):
+                narration = f"{condition['evaluated_expr']} → {vt}"
+            else:
+                narration = f"{condition['evaluated_expr']} → {mark}：{vt}"
         else:
             narration = auto_narration
 

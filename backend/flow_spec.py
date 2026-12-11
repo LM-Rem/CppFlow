@@ -31,8 +31,11 @@ DEFAULT_VAR_HINTS: Dict[str, Tuple[str, str, str]] = {
     "w": ("当前物品重量", "blue", "第 i 件物品占用的背包容量"),
     "c": ("当前容量", "cyan", "背包当前考虑的容量上限"),
     "need": ("目标补数", "gold", "target - nums[i]，在哈希表中查找的键"),
-    "target": ("目标和", "violet", "题目要求凑出的目标数值"),
+    "target": ("目标值", "violet", "题目要求查找或凑出的目标数值"),
     "idx": ("弹出下标", "rose", "刚从单调栈弹出的待结算下标"),
+    "winSum": ("窗口当前和", "gold", "滑动窗口 [left..right] 内所有元素之和"),
+    "bestLen": ("最短长度", "emerald", "目前已找到满足条件的最小子数组长度"),
+    "cand": ("候选新距离", "gold", "经由顶点 u 松弛到达 v 的新路径长度"),
 }
 
 
@@ -284,6 +287,8 @@ def _safe_arith(expr: str, scalars: Dict[str, Any]) -> Optional[Any]:
 def eval_cpp_expr(expr: str, env: Dict[str, Any]) -> Tuple[bool, Any]:
     """Evaluate common C++ subexpressions against runtime snapshot env."""
     e = expr.strip()
+    # Strip simple C-style numeric casts like `(int)arr.size()`
+    e = re.sub(r"^\(\s*(?:int|long|long\s+long|size_t|unsigned|double|float)\s*\)\s*", "", e).strip()
     if not e:
         return False, None
     if e in ("nullptr", "NULL"):
@@ -405,7 +410,24 @@ def resolve_visual_ref(expr: str, env: Dict[str, Any]) -> Optional[Dict[str, Any
                 "value": val if ok_v else None,
             }
 
-    # 1D array cell
+    # Map lookup method: seen.count(need)
+    mc = re.match(r"^([A-Za-z_]\w*)\.count\(([^)]+)\)$", e)
+    if mc:
+        name, k_expr = mc.groups()
+        ent = env["entity_by_name"].get(name)
+        ok_k, kv = eval_cpp_expr(k_expr, env)
+        if ent and ent["kind"] == "hash_map" and ok_k:
+            kstr = str(kv)
+            if kstr in env["maps"].get(name, {}):
+                return {
+                    "kind": "map_entry",
+                    "entity_id": ent["id"],
+                    "node_id": kstr,
+                    "label": f"{name}[{kstr}]",
+                    "value": env["maps"][name][kstr],
+                }
+
+    # 1D array cell or hash_map entry
     m1 = re.match(r"^([A-Za-z_]\w*)\[(.+)\]$", e)
     if m1:
         name, idx_expr = m1.groups()
@@ -421,6 +443,16 @@ def resolve_visual_ref(expr: str, env: Dict[str, Any]) -> Optional[Dict[str, Any
                     "index": iv,
                     "label": f"{name}[{iv}]",
                     "value": arr[iv],
+                }
+        if ent and ent["kind"] == "hash_map" and ok_i:
+            kstr = str(iv)
+            if kstr in env["maps"].get(name, {}):
+                return {
+                    "kind": "map_entry",
+                    "entity_id": ent["id"],
+                    "node_id": kstr,
+                    "label": f"{name}[{kstr}]",
+                    "value": env["maps"][name][kstr],
                 }
 
     # Pointer or pointer->val pointing to a heap node
@@ -461,6 +493,23 @@ def resolve_visual_ref(expr: str, env: Dict[str, Any]) -> Optional[Dict[str, Any
     return None
 
 
+def _pretty_val(val: Any, env: Optional[Dict[str, Any]] = None) -> str:
+    if val is None:
+        return "nullptr"
+    if isinstance(val, bool):
+        return "true" if val else "false"
+    if isinstance(val, str) and val.startswith("0x") and env:
+        heap = env.get("heap", {})
+        if val in heap:
+            hnode = heap[val]
+            return f"节点({hnode.get('display_value', val[-5:])})"
+        if val == "0x0":
+            return "nullptr"
+    if isinstance(val, int) and val >= 999999:
+        return "∞"
+    return str(val)
+
+
 def interpolate_template(template: str, env: Dict[str, Any]) -> str:
     """Replace `{expr}` placeholders with live runtime values."""
     def repl(m):
@@ -468,9 +517,7 @@ def interpolate_template(template: str, env: Dict[str, Any]) -> str:
         ok, val = eval_cpp_expr(expr, env)
         if not ok:
             return m.group(0)
-        if val is None:
-            return "nullptr"
-        return str(val)
+        return _pretty_val(val, env)
 
     return re.sub(r"\{([^{}]+)\}", repl, template)
 
@@ -504,14 +551,6 @@ def _find_block_end_line(code_lines: List[str], start_line_1: int) -> int:
         if not seen_open and line.strip().endswith(";"):
             return idx + 1
     return start_line_1 + 1
-
-
-def _pretty_val(val: Any) -> str:
-    if val is None:
-        return "nullptr"
-    if isinstance(val, bool):
-        return "true" if val else "false"
-    return str(val)
 
 
 def evaluate_condition_step(
@@ -564,44 +603,71 @@ def evaluate_condition_step(
     lhs_ref = None
     rhs_ref = None
 
-    # Binary comparison: `lhs op rhs`
-    cmp_m = re.match(r"^(.+?)\s*(<=|>=|==|!=|<|>)\s*(.+)$", cond_expr)
-    if cmp_m and "&&" not in cond_expr and "||" not in cond_expr:
-        lhs_s, op, rhs_s = cmp_m.group(1).strip(), cmp_m.group(2), cmp_m.group(3).strip()
-        ok_l, lv = eval_cpp_expr(lhs_s, prev_env)
-        ok_r, rv = eval_cpp_expr(rhs_s, prev_env)
-        lhs_ref = resolve_visual_ref(lhs_s, prev_env)
-        rhs_ref = resolve_visual_ref(rhs_s, prev_env)
-        nice_op = {"<=": "≤", ">=": "≥", "!=": "≠", "==": "=="}.get(op, op)
-        if ok_l and ok_r:
-            evaluated_expr = f"{_pretty_val(lv)} {nice_op} {_pretty_val(rv)}"
-            if result is None:
+    def _eval_single_clause(clause: str):
+        c = clause.strip()
+        cm = re.match(r"^(.+?)\s*(<=|>=|==|!=|<|>)\s*(.+)$", c)
+        if cm:
+            lhs_s, op, rhs_s = cm.group(1).strip(), cm.group(2), cm.group(3).strip()
+            ok_l, lv = eval_cpp_expr(lhs_s, prev_env)
+            ok_r, rv = eval_cpp_expr(rhs_s, prev_env)
+            lref = resolve_visual_ref(lhs_s, prev_env)
+            rref = resolve_visual_ref(rhs_s, prev_env)
+            nice_op = {"<=": "≤", ">=": "≥", "!=": "≠", "==": "=="}.get(op, op)
+            if ok_l and ok_r:
+                expr_str = f"{_pretty_val(lv, prev_env)} {nice_op} {_pretty_val(rv, prev_env)}"
+                truth = None
                 try:
-                    if op == "<=": result = lv <= rv
-                    elif op == ">=": result = lv >= rv
-                    elif op == "<": result = lv < rv
-                    elif op == ">": result = lv > rv
-                    elif op == "==": result = lv == rv
-                    elif op == "!=": result = lv != rv
+                    if op == "<=": truth = lv <= rv
+                    elif op == ">=": truth = lv >= rv
+                    elif op == "<": truth = lv < rv
+                    elif op == ">": truth = lv > rv
+                    elif op == "==": truth = lv == rv
+                    elif op == "!=": truth = lv != rv
                 except Exception:
                     pass
-    else:
-        # Unary `!expr` (like `!q.empty()`, `!visited[v]`) or truthy `seen.count(need)`
-        neg = cond_expr.startswith("!") and "&&" not in cond_expr and "||" not in cond_expr
-        inner = cond_expr[1:].strip() if neg else cond_expr
+                return True, expr_str, truth, lref, rref
+            return False, c, None, lref, rref
+        neg = c.startswith("!")
+        inner = c[1:].strip() if neg else c
         ok_v, val = eval_cpp_expr(inner, prev_env)
+        lref = resolve_visual_ref(inner, prev_env)
         if ok_v:
             if neg:
                 truth = not bool(val)
-                evaluated_expr = f"!({inner}) → {'true' if truth else 'false'}"
-                if result is None:
-                    result = truth
+                return True, f"!({inner}) → {'true' if truth else 'false'}", truth, lref, None
+            truth = bool(val)
+            return True, f"{inner} = {_pretty_val(val, prev_env)}", truth, lref, None
+        return False, c, None, lref, None
+
+    if "&&" in cond_expr and "||" not in cond_expr:
+        parts = [p.strip() for p in cond_expr.split("&&") if p.strip()]
+        eval_parts = []
+        for idx_p, part in enumerate(parts):
+            ok_p, es_p, tr_p, lr_p, rr_p = _eval_single_clause(part)
+            if ok_p:
+                eval_parts.append(es_p)
+                if lr_p and not lhs_ref:
+                    lhs_ref = lr_p
+                if rr_p and not rhs_ref:
+                    rhs_ref = rr_p
+                elif lr_p and rr_p:
+                    lhs_ref, rhs_ref = lr_p, rr_p
+                if tr_p is False:
+                    if idx_p < len(parts) - 1:
+                        eval_parts[-1] = f"{es_p} (短路)"
+                    break
             else:
-                truth = bool(val)
-                evaluated_expr = f"{inner} = {_pretty_val(val)}"
-                if result is None:
-                    result = truth
-            lhs_ref = resolve_visual_ref(inner, prev_env)
+                eval_parts.append(part)
+        if eval_parts:
+            evaluated_expr = " 且 ".join(eval_parts)
+    elif "||" not in cond_expr:
+        ok_c, es_c, tr_c, lr_c, rr_c = _eval_single_clause(cond_expr)
+        lhs_ref = lr_c
+        rhs_ref = rr_c
+        if ok_c:
+            evaluated_expr = es_c
+            if result is None and tr_c is not None:
+                result = tr_c
 
     # Override visual compare anchors if `@flow check ... compare=a,b` was specified
     if check_directive and check_directive.get("compare"):
@@ -622,9 +688,9 @@ def evaluate_condition_step(
         )
     else:
         if stmt_kind == "while" or stmt_kind == "for":
-            verdict_text = "成立 → 继续进入循环体" if result else "不成立 → 结束当前循环"
+            verdict_text = "成立，继续循环" if result else "不成立，结束循环"
         else:
-            verdict_text = "成立 → 进入分支执行" if result else "不成立 → 跳过分支"
+            verdict_text = "成立，进入分支" if result else "不成立，跳过分支"
 
     return {
         "expr": cond_expr,

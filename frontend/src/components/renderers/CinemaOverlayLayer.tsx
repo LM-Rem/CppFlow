@@ -9,6 +9,7 @@ import {
 } from '../../types/trace';
 import type { EntityLayout } from '../../engine/layoutEngine';
 import { manimSmooth, quadraticPointAt } from '../../engine/bezierMath';
+import { measureTextWidth } from '../../engine/labelPlacer';
 
 interface CinemaOverlayLayerProps {
   layouts: Record<string, EntityLayout>;
@@ -19,21 +20,40 @@ interface CinemaOverlayLayerProps {
   stepKey: number;
 }
 
-function resolveAnchorPoint(
+function resolveAnchorInfo(
   ref: VisualRefAnchor | null | undefined,
   layouts: Record<string, EntityLayout>
-): Point | null {
+): { pt: Point; layout: EntityLayout; ref: VisualRefAnchor } | null {
   if (!ref || !ref.entity_id || ref.node_id === undefined) return null;
   const lay = layouts[ref.entity_id];
   if (!lay) return null;
-  return lay.nodePositions[ref.node_id] ?? null;
+  const pt = lay.nodePositions[ref.node_id];
+  if (!pt) return null;
+  return { pt, layout: lay, ref };
+}
+
+function markerForColor(color?: string | null): string {
+  switch (color) {
+    case 'blue':
+      return 'url(#arrow-blue)';
+    case 'emerald':
+      return 'url(#arrow-emerald)';
+    case 'rose':
+      return 'url(#arrow-rose)';
+    case 'violet':
+      return 'url(#arrow-violet)';
+    case 'cyan':
+      return 'url(#arrow-cyan)';
+    default:
+      return 'url(#arrow-gold)';
+  }
 }
 
 /**
  * High-impact Manim cinematography layer rendered above all data structures:
- * 1. Luminous Data-Flow Energy Transfer Arcs (e.g. DP dp[i-1][c], dp[i-1][c-w] -> dp[i][c])
- *    with animated glowing comet orb + trailing sparkles + impact shockwave + formula pill!
- * 2. Pulsing Comparison Laser Arch connecting compared nodes/cells with live `✓` / `✗` emblem!
+ * 1. Luminous Data-Flow Energy Transfer Arcs with color-matched arrowheads, comet orbs,
+ *    impact shockwaves, and non-occluding docked formula callouts.
+ * 2. Pulsing Comparison Laser Arch / Spotlight connecting compared nodes/cells with live `✓` / `✗` emblem.
  */
 export const CinemaOverlayLayer: React.FC<CinemaOverlayLayerProps> = ({
   layouts,
@@ -48,20 +68,22 @@ export const CinemaOverlayLayer: React.FC<CinemaOverlayLayerProps> = ({
 
   const t = manimSmooth(animProgress);
 
-  // 1. Comparison beam anchors
-  const cmpL = resolveAnchorPoint(condition?.lhs_ref, layouts);
-  const cmpR = resolveAnchorPoint(condition?.rhs_ref, layouts);
+  const cmpLInfo = resolveAnchorInfo(condition?.lhs_ref, layouts);
+  const cmpRInfo = resolveAnchorInfo(condition?.rhs_ref, layouts);
+  const cmpL = cmpLInfo?.pt ?? null;
+  const cmpR = cmpRInfo?.pt ?? null;
   const cmpColor = condition?.result ? 'var(--manim-emerald)' : 'var(--manim-rose)';
   const cmpSoft = condition?.result ? 'var(--manim-emerald-soft)' : 'var(--manim-rose-soft)';
 
   return (
     <g pointerEvents="none">
-      {/* A. Manim Comparison Beam & Live Verdict Badge on Canvas */}
+      {/* A1. Two-Anchor Manim Comparison Laser Arch */}
       {condition && cmpL && cmpR && (
         <g key={`cmp_${stepKey}`}>
           {(() => {
             const dist = Math.hypot(cmpR.x - cmpL.x, cmpR.y - cmpL.y);
-            const archLift = -Math.min(110, Math.max(54, dist * 0.36));
+            const isGraphCompare = cmpLInfo?.layout.kind === 'graph' && cmpRInfo?.layout.kind === 'graph';
+            const archLift = -Math.min(134, Math.max(isGraphCompare ? 84 : 58, dist * (isGraphCompare ? 0.56 : 0.36)));
             const ctrl: Point = {
               x: (cmpL.x + cmpR.x) / 2,
               y: Math.min(cmpL.y, cmpR.y) + archLift,
@@ -70,18 +92,20 @@ export const CinemaOverlayLayer: React.FC<CinemaOverlayLayerProps> = ({
             const peak = quadraticPointAt(cmpL, ctrl, cmpR, 0.5);
             const spark = quadraticPointAt(cmpL, ctrl, cmpR, t);
             const badgeText = `${condition.evaluated_expr}  ${condition.result ? '✓' : '✗'}`;
-            const badgeW = Math.max(108, badgeText.length * 8.4 + 24);
+            const badgeW = Math.max(108, measureTextWidth(badgeText, 12) + 26);
+
+            // Lift badge cleanly above graph vertex badges
+            const badgeY = peak.y - (isGraphCompare ? 28 : 14);
 
             return (
               <>
-                {/* Glowing comparison halos on both compared elements */}
                 <circle
                   cx={cmpL.x}
                   cy={cmpL.y}
-                  r={34}
+                  r={33}
                   fill="none"
                   stroke={cmpColor}
-                  strokeWidth={3}
+                  strokeWidth={2.8}
                   opacity={0.85}
                   filter="url(#manim-glow)"
                   className="animate-pulse-ring"
@@ -89,97 +113,28 @@ export const CinemaOverlayLayer: React.FC<CinemaOverlayLayerProps> = ({
                 <circle
                   cx={cmpR.x}
                   cy={cmpR.y}
-                  r={34}
+                  r={33}
                   fill="none"
                   stroke={cmpColor}
-                  strokeWidth={3}
+                  strokeWidth={2.8}
                   opacity={0.85}
                   filter="url(#manim-glow)"
                   className="animate-pulse-ring"
                 />
-                {/* Laser arch */}
                 <path
                   d={d}
                   fill="none"
                   stroke={cmpColor}
-                  strokeWidth={3.2}
+                  strokeWidth={3}
                   strokeDasharray="8 5"
                   opacity={0.92}
                   filter="url(#manim-glow)"
                   className="animate-manim-draw"
                 />
-                {/* Traveling inspection spark */}
                 {t < 0.96 && (
-                  <circle cx={spark.x} cy={spark.y} r={6} fill={cmpColor} filter="url(#manim-glow)" />
+                  <circle cx={spark.x} cy={spark.y} r={5.5} fill={cmpColor} filter="url(#manim-glow)" />
                 )}
-                {/* Floating Verdict Pill at arch peak */}
-                <g transform={`translate(${peak.x}, ${peak.y - 12})`}>
-                  <rect
-                    x={-badgeW / 2}
-                    y={-15}
-                    width={badgeW}
-                    height={30}
-                    rx={15}
-                    fill="var(--bg-surface-solid)"
-                    stroke={cmpColor}
-                    strokeWidth={2}
-                    filter="url(#manim-glow)"
-                  />
-                  <rect
-                    x={-badgeW / 2}
-                    y={-15}
-                    width={badgeW}
-                    height={30}
-                    rx={15}
-                    fill={cmpSoft}
-                  />
-                  <text
-                    y={4.5}
-                    textAnchor="middle"
-                    fill={cmpColor}
-                    fontSize={12.5}
-                    fontWeight={800}
-                    className="font-mono-code"
-                  >
-                    {badgeText}
-                  </text>
-                </g>
-              </>
-            );
-          })()}
-        </g>
-      )}
-
-      {/* Single-element condition spotlight (e.g. compare `val` scalar against `root->val` tree node) */}
-      {condition && ((cmpL && !cmpR) || (!cmpL && cmpR)) && (
-        <g key={`cmpsingle_${stepKey}`}>
-          {(() => {
-            const p = (cmpL ?? cmpR)!;
-            const badgeText = `${condition.evaluated_expr}  ${condition.result ? '✓ 成立' : '✗ 不成立'}`;
-            const badgeW = Math.max(122, badgeText.length * 8.4 + 26);
-            return (
-              <>
-                <circle
-                  cx={p.x}
-                  cy={p.y}
-                  r={34}
-                  fill="none"
-                  stroke={cmpColor}
-                  strokeWidth={3}
-                  filter="url(#manim-glow)"
-                  className="animate-pulse-ring"
-                />
-                <line
-                  x1={p.x}
-                  y1={p.y - 34}
-                  x2={p.x}
-                  y2={p.y - 82}
-                  stroke={cmpColor}
-                  strokeWidth={1.6}
-                  strokeDasharray="3 2"
-                  opacity={0.85}
-                />
-                <g transform={`translate(${p.x}, ${p.y - 96})`}>
+                <g transform={`translate(${peak.x}, ${badgeY})`}>
                   <rect
                     x={-badgeW / 2}
                     y={-14}
@@ -188,11 +143,11 @@ export const CinemaOverlayLayer: React.FC<CinemaOverlayLayerProps> = ({
                     rx={14}
                     fill="var(--bg-surface-solid)"
                     stroke={cmpColor}
-                    strokeWidth={2}
+                    strokeWidth={1.8}
                     filter="url(#manim-glow)"
                   />
                   <rect x={-badgeW / 2} y={-14} width={badgeW} height={28} rx={14} fill={cmpSoft} />
-                  <text y={4.5} textAnchor="middle" fill={cmpColor} fontSize={12} fontWeight={800} className="font-mono-code">
+                  <text y={4.2} textAnchor="middle" fill={cmpColor} fontSize={12} fontWeight={800} className="font-mono-code">
                     {badgeText}
                   </text>
                 </g>
@@ -202,16 +157,113 @@ export const CinemaOverlayLayer: React.FC<CinemaOverlayLayerProps> = ({
         </g>
       )}
 
-      {/* B. Luminous Data-Flow Energy Transfer Arcs (DP / BFS / Monotonic Stack) */}
+      {/* A2. Single-Anchor Condition Spotlight (anti-collision placement per structure kind!) */}
+      {condition && ((cmpLInfo && !cmpRInfo) || (!cmpLInfo && cmpRInfo)) && (
+        <g key={`cmpsingle_${stepKey}`}>
+          {(() => {
+            const info = (cmpLInfo ?? cmpRInfo)!;
+            const p = info.pt;
+            const kind = info.layout.kind;
+            const isMapHit = info.ref.kind === 'map_entry';
+            const badgeText = `${condition.evaluated_expr}  ${condition.result ? '✓' : '✗'}`;
+            const badgeW = Math.max(108, measureTextWidth(badgeText, 11.5) + 24);
+
+            // LinkedList has pointer stacks & header ABOVE nodes -> place callout cleanly BELOW the node!
+            // BinaryTree has header at origin.y -> dock callout above origin.y or cleanly below leaf if top node!
+            const placeBelow = kind === 'linked_list' || kind === 'doubly_linked_list';
+            const badgeX = p.x;
+            const badgeY = placeBelow
+              ? p.y + 68
+              : kind === 'binary_tree'
+                ? Math.min(p.y - 62, info.layout.origin.y - 22)
+                : kind === 'array' || kind === 'set'
+                  ? Math.min(p.y - 114, info.layout.origin.y - 42)
+                  : isMapHit
+                    ? p.y - 36
+                    : p.y - 82;
+            const stemStartY = placeBelow ? p.y + 30 : p.y - 30;
+            const stemEndY = placeBelow ? badgeY - 14 : badgeY + 14;
+
+            return (
+              <>
+                {isMapHit ? (
+                  <rect
+                    x={p.x - 130}
+                    y={p.y - 19}
+                    width={260}
+                    height={38}
+                    rx={11}
+                    fill="none"
+                    stroke={cmpColor}
+                    strokeWidth={2.8}
+                    filter="url(#manim-glow)"
+                    className="animate-pulse-ring"
+                  />
+                ) : (
+                  <circle
+                    cx={p.x}
+                    cy={p.y}
+                    r={33}
+                    fill="none"
+                    stroke={cmpColor}
+                    strokeWidth={3}
+                    filter="url(#manim-glow)"
+                    className="animate-pulse-ring"
+                  />
+                )}
+                <line
+                  x1={p.x}
+                  y1={stemStartY}
+                  x2={badgeX}
+                  y2={stemEndY}
+                  stroke={cmpColor}
+                  strokeWidth={1.5}
+                  strokeDasharray="3 2"
+                  opacity={0.82}
+                />
+                <g transform={`translate(${badgeX}, ${badgeY})`}>
+                  <rect
+                    x={-badgeW / 2}
+                    y={-13.5}
+                    width={badgeW}
+                    height={27}
+                    rx={13.5}
+                    fill="var(--bg-surface-solid)"
+                    stroke={cmpColor}
+                    strokeWidth={1.8}
+                    filter="url(#manim-glow)"
+                  />
+                  <rect x={-badgeW / 2} y={-13.5} width={badgeW} height={27} rx={13.5} fill={cmpSoft} />
+                  <text y={4} textAnchor="middle" fill={cmpColor} fontSize={11.5} fontWeight={800} className="font-mono-code">
+                    {badgeText}
+                  </text>
+                </g>
+              </>
+            );
+          })()}
+        </g>
+      )}
+
+      {/* B. Luminous Data-Flow Energy Transfer Arcs (DP / Dijkstra / BFS / Monotonic Stack) */}
       {transfers.map((tr, trIdx) => {
-        const dst = resolveAnchorPoint(tr.target, layouts);
-        if (!dst) return null;
+        const dstInfo = resolveAnchorInfo(tr.target, layouts);
+        if (!dstInfo) return null;
+        const dst = dstInfo.pt;
         const { solid, soft } = flowColorVar(tr.color);
+        const arrowMarker = markerForColor(tr.color);
         const resolvedSources = tr.sources
-          .map((s) => ({ ref: s, pt: resolveAnchorPoint(s, layouts) }))
-          .filter((x): x is { ref: VisualRefAnchor; pt: Point } => x.pt !== null);
+          .map((s) => resolveAnchorInfo(s, layouts))
+          .filter((x): x is NonNullable<typeof x> => x !== null);
 
         if (resolvedSources.length === 0) return null;
+
+        // Dock matrix transfer formula callout cleanly ABOVE the matrix top edge so it NEVER occludes DP cells!
+        const isMatrixTarget = dstInfo.ref.kind === 'matrix_cell';
+        const pillW = tr.label ? Math.max(122, measureTextWidth(tr.label, 11.5) + 26) : 0;
+        const pillX = isMatrixTarget
+          ? Math.max(dstInfo.layout.origin.x + pillW / 2, dst.x)
+          : dst.x;
+        const pillY = isMatrixTarget ? dstInfo.layout.origin.y - 20 : dst.y - 50;
 
         return (
           <g key={`tr_${stepKey}_${trIdx}`}>
@@ -232,26 +284,23 @@ export const CinemaOverlayLayer: React.FC<CinemaOverlayLayerProps> = ({
 
               return (
                 <g key={`tr_src_${sIdx}`}>
-                  {/* Source origin glow ring */}
-                  <circle cx={pt.x} cy={pt.y} r={24} fill={soft} stroke={solid} strokeWidth={2.2} opacity={0.85} />
-                  {/* Radiant energy conduit */}
+                  <circle cx={pt.x} cy={pt.y} r={22} fill={soft} stroke={solid} strokeWidth={2.2} opacity={0.85} />
                   <path
                     d={d}
                     fill="none"
                     stroke={solid}
                     strokeWidth={3}
-                    opacity={0.9}
-                    markerEnd="url(#arrow-gold)"
+                    opacity={0.92}
+                    markerEnd={arrowMarker}
                     filter="url(#manim-glow)"
                     className="animate-manim-draw"
                   />
-                  {/* Comet afterimage trail + flying value orb */}
                   {t < 0.98 && (
                     <>
                       <circle cx={trail2.x} cy={trail2.y} r={5} fill={solid} opacity={0.28} />
                       <circle cx={trail1.x} cy={trail1.y} r={8} fill={solid} opacity={0.55} filter="url(#manim-glow)" />
                       <g transform={`translate(${orb.x}, ${orb.y})`}>
-                        <circle r={16} fill={solid} opacity={0.25} filter="url(#manim-glow)" />
+                        <circle r={16} fill={solid} opacity={0.26} filter="url(#manim-glow)" />
                         <circle r={12.5} fill="var(--bg-surface-solid)" stroke={solid} strokeWidth={2.2} />
                         <text y={4} textAnchor="middle" fill={solid} fontSize={11} fontWeight={800} className="font-mono-code">
                           {ref.value !== undefined && ref.value !== null ? String(ref.value) : '•'}
@@ -264,12 +313,12 @@ export const CinemaOverlayLayer: React.FC<CinemaOverlayLayerProps> = ({
             })}
 
             {/* Impact Double Shockwave on Target */}
-            {t > 0.65 && (
+            {t > 0.62 && (
               <>
                 <circle
                   cx={dst.x}
                   cy={dst.y}
-                  r={28}
+                  r={27}
                   fill="none"
                   stroke={solid}
                   strokeWidth={3}
@@ -279,7 +328,7 @@ export const CinemaOverlayLayer: React.FC<CinemaOverlayLayerProps> = ({
                 <circle
                   cx={dst.x}
                   cy={dst.y}
-                  r={28}
+                  r={27}
                   fill="none"
                   stroke={solid}
                   strokeWidth={2}
@@ -288,31 +337,36 @@ export const CinemaOverlayLayer: React.FC<CinemaOverlayLayerProps> = ({
               </>
             )}
 
-            {/* Floating Formula Callout Pill above Target */}
+            {/* Non-Occluding Floating Formula Callout Pill */}
             {tr.label && (
-              <g transform={`translate(${dst.x}, ${dst.y - 44})`}>
-                {(() => {
-                  const pw = Math.max(128, tr.label.length * 8.6 + 24);
-                  return (
-                    <>
-                      <rect
-                        x={-pw / 2}
-                        y={-14}
-                        width={pw}
-                        height={28}
-                        rx={14}
-                        fill="var(--bg-surface-solid)"
-                        stroke={solid}
-                        strokeWidth={1.8}
-                        filter="url(#manim-glow)"
-                      />
-                      <rect x={-pw / 2} y={-14} width={pw} height={28} rx={14} fill={soft} />
-                      <text y={4} textAnchor="middle" fill={solid} fontSize={11.5} fontWeight={700} className="font-mono-code">
-                        {tr.label}
-                      </text>
-                    </>
-                  );
-                })()}
+              <g>
+                {isMatrixTarget && (
+                  <path
+                    d={`M ${pillX} ${pillY + 14} L ${dst.x} ${dst.y - 24}`}
+                    fill="none"
+                    stroke={solid}
+                    strokeWidth={1.3}
+                    strokeOpacity={0.55}
+                    strokeDasharray="3 3"
+                  />
+                )}
+                <g transform={`translate(${pillX}, ${pillY})`}>
+                  <rect
+                    x={-pillW / 2}
+                    y={-14}
+                    width={pillW}
+                    height={28}
+                    rx={14}
+                    fill="var(--bg-surface-solid)"
+                    stroke={solid}
+                    strokeWidth={1.8}
+                    filter="url(#manim-glow)"
+                  />
+                  <rect x={-pillW / 2} y={-14} width={pillW} height={28} rx={14} fill={soft} />
+                  <text y={4} textAnchor="middle" fill={solid} fontSize={11.5} fontWeight={700} className="font-mono-code">
+                    {tr.label}
+                  </text>
+                </g>
               </g>
             )}
           </g>

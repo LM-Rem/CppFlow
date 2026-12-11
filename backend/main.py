@@ -1,6 +1,4 @@
 from __future__ import annotations
-import shutil
-from pathlib import Path
 from typing import List
 
 from fastapi import FastAPI
@@ -10,8 +8,9 @@ from fastapi.staticfiles import StaticFiles
 from compiler import LocalMinGWRunner
 from models import PresetItem, TraceRequest, TraceResponse
 from presets import PRESETS
+from runtime_paths import get_frontend_dist
 
-app = FastAPI(title="CppFlow Tracer API", version="1.0.0")
+app = FastAPI(title="CppFlow Tracer API", version="2.0.0")
 
 app.add_middleware(
     CORSMiddleware,
@@ -21,15 +20,17 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-runner = LocalMinGWRunner(compile_timeout=12, run_timeout=20)
+runner = LocalMinGWRunner(compile_timeout=15, run_timeout=22)
 
 
 @app.get("/api/health")
 def health():
     return {
         "status": "ok",
-        "gpp": shutil.which("g++"),
-        "gdb": shutil.which("gdb"),
+        "gpp": runner.gpp,
+        "gdb": runner.gdb,
+        "toolchain_mode": runner.toolchain_mode,
+        "presets_count": len(PRESETS),
     }
 
 
@@ -43,9 +44,9 @@ def trace_code(req: TraceRequest):
     return runner.compile_and_trace(req)
 
 
-# Optional: serve built frontend bundle when deployed as single server
-FRONTEND_DIST = Path(__file__).resolve().parent.parent / "frontend" / "dist"
-if FRONTEND_DIST.exists():
+# Serve built frontend bundle when running as single server / portable exe
+FRONTEND_DIST = get_frontend_dist()
+if FRONTEND_DIST is not None:
     app.mount("/", StaticFiles(directory=str(FRONTEND_DIST), html=True), name="static")
 
 

@@ -91,7 +91,7 @@ export function computeStageLayout(
     const measured = measureAndLayoutEntity(ent, kind, auxX, auxY, overrides, containerDelta);
     layouts[ent.id] = measured;
     if (placeToRight) {
-      auxY += measured.height + 42;
+      auxY += measured.height + 64;
     } else {
       auxX += measured.width + 64;
       auxRowMaxH = Math.max(auxRowMaxH, measured.height);
@@ -155,16 +155,16 @@ function measureAndLayoutEntity(
   if (kind === 'matrix') {
     const rows = ((ent.data.rows ?? ent.data.raw_rows) as unknown[][]) || [];
     const cols = Math.max(1, ...rows.map((r) => (Array.isArray(r) ? r.length : 0)));
-    const width = Math.max(240, cols * MATRIX_CELL_W + 64);
-    const height = Math.max(150, rows.length * MATRIX_CELL_H + 76);
+    const width = Math.max(256, cols * MATRIX_CELL_W + 76);
+    const height = Math.max(166, rows.length * MATRIX_CELL_H + 88);
     rows.forEach((row, r) => {
       if (!Array.isArray(row)) return;
       row.forEach((_, c) => {
         const key = `${ent.id}::${r}_${c}`;
         const nd = overrides.nodeOffsets[key] ?? { x: 0, y: 0 };
         nodePositions[`${r}_${c}`] = {
-          x: origin.x + 42 + c * MATRIX_CELL_W + MATRIX_CELL_W / 2 + nd.x,
-          y: origin.y + 46 + r * MATRIX_CELL_H + MATRIX_CELL_H / 2 + nd.y,
+          x: origin.x + 52 + c * MATRIX_CELL_W + MATRIX_CELL_W / 2 + nd.x,
+          y: origin.y + 56 + r * MATRIX_CELL_H + MATRIX_CELL_H / 2 + nd.y,
         };
       });
     });

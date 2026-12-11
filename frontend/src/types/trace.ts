@@ -26,7 +26,7 @@ export function flowColorVar(color?: string | null): { solid: string; soft: stri
     case 'violet':
       return { solid: 'var(--manim-violet)', soft: 'var(--manim-violet-soft)' };
     case 'cyan':
-      return { solid: 'var(--manim-cyan)', soft: 'var(--manim-blue-soft)' };
+      return { solid: 'var(--manim-cyan)', soft: 'var(--manim-cyan-soft)' };
     default:
       return { solid: 'var(--manim-blue)', soft: 'var(--manim-blue-soft)' };
   }
@@ -91,7 +91,7 @@ export interface IndexCursor {
   name: string;
   value: number;
   entity_id: string;
-  target_kind: 'array' | 'graph';
+  target_kind: 'array' | 'graph' | 'matrix_row' | 'matrix_col';
   scope: string;
   role_label?: string;
   color?: FlowColor | '';
@@ -120,7 +120,7 @@ export interface FlowZone {
 }
 
 export interface VisualRefAnchor {
-  kind: 'array_cell' | 'matrix_cell' | 'heap_node' | 'graph_node' | 'scalar';
+  kind: 'array_cell' | 'matrix_cell' | 'heap_node' | 'graph_node' | 'map_entry' | 'scalar';
   entity_id?: string;
   node_id?: string;
   index?: number;
@@ -255,6 +255,7 @@ export interface PresetItem {
 }
 
 export type ExecutionPhase = 'idle' | 'code_glide' | 'canvas_animate';
+export type ArrayDisplayMode = 'cards' | 'bars';
 
 export interface Point {
   x: number;

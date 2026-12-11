@@ -1,11 +1,13 @@
 import React from 'react';
 import { MATRIX_CELL_H, MATRIX_CELL_W } from '../../engine/layoutEngine';
+import { measureTextWidth } from '../../engine/labelPlacer';
 import { formatShortVal, type RendererCommonProps } from './types';
 
 export const MatrixRenderer: React.FC<RendererCommonProps> = ({
   entity,
   layout,
   diffs,
+  cursors,
   phase,
   stepKey,
   draggingKey,
@@ -25,6 +27,12 @@ export const MatrixRenderer: React.FC<RendererCommonProps> = ({
     }
   }
 
+  // Live active row & column cursors for crosshair guidance
+  const rowCursor = cursors.find((c) => c.entity_id === entity.id && c.target_kind === 'matrix_row');
+  const colCursor = cursors.find((c) => c.entity_id === entity.id && c.target_kind === 'matrix_col');
+  const activeRow = rowCursor ? rowCursor.value : null;
+  const activeCol = colCursor ? colCursor.value : null;
+
   // Numeric range for subtle Manim heatmap tint
   let maxNum = 1;
   for (const r of rows) {
@@ -35,6 +43,17 @@ export const MatrixRenderer: React.FC<RendererCommonProps> = ({
       }
     }
   }
+
+  const nameW = measureTextWidth(entity.name, 12.5);
+  const dimText = `${rows.length}×${cols}`;
+  const dimW = measureTextWidth(dimText, 10.5);
+  const headerW = Math.max(118, 26 + nameW + 10 + dimW + 16);
+
+  // Active row/col band geometry
+  const rowStartCell = activeRow !== null ? layout.nodePositions[`${activeRow}_0`] : null;
+  const rowEndCell = activeRow !== null ? layout.nodePositions[`${activeRow}_${cols - 1}`] : null;
+  const colStartCell = activeCol !== null ? layout.nodePositions[`0_${activeCol}`] : null;
+  const colEndCell = activeCol !== null ? layout.nodePositions[`${rows.length - 1}_${activeCol}`] : null;
 
   return (
     <g>
@@ -65,7 +84,7 @@ export const MatrixRenderer: React.FC<RendererCommonProps> = ({
         <rect
           x={0}
           y={0}
-          width={Math.max(152, entity.name.length * 10 + 100)}
+          width={headerW}
           height={28}
           rx={14}
           fill="var(--bg-surface-solid)"
@@ -73,23 +92,23 @@ export const MatrixRenderer: React.FC<RendererCommonProps> = ({
           strokeWidth={1}
         />
         <circle cx={14} cy={14} r={4} fill="var(--manim-violet)" />
-        <text x={26} y={18} fill="var(--text-primary)" fontSize={12.5} fontWeight={700} className="font-mono-code">
+        <text x={25} y={18} fill="var(--text-primary)" fontSize={12.5} fontWeight={700} className="font-mono-code">
           {entity.name}
         </text>
         <text
-          x={26 + entity.name.length * 8 + 10}
+          x={25 + nameW + 8}
           y={18}
           fill="var(--text-muted)"
           fontSize={10.5}
           className="font-mono-code"
         >
-          {rows.length}×{cols}
+          {dimText}
         </text>
       </g>
 
       {/* Quick Toggle Button: View as Graph */}
       <g
-        transform={`translate(${layout.origin.x + Math.max(160, entity.name.length * 10 + 108)}, ${layout.origin.y + 3})`}
+        transform={`translate(${layout.origin.x + headerW + 8}, ${layout.origin.y + 3})`}
         className="cursor-pointer"
         onClick={(e) => {
           e.stopPropagation();
@@ -109,22 +128,68 @@ export const MatrixRenderer: React.FC<RendererCommonProps> = ({
         </text>
       </g>
 
+      {/* Subtle Active Row & Column Crosshair Guide Bands */}
+      {rowStartCell && rowEndCell && (
+        <rect
+          x={rowStartCell.x - MATRIX_CELL_W / 2 - 2}
+          y={rowStartCell.y - MATRIX_CELL_H / 2 - 1}
+          width={rowEndCell.x - rowStartCell.x + MATRIX_CELL_W + 4}
+          height={MATRIX_CELL_H + 2}
+          rx={10}
+          fill="var(--manim-blue-soft)"
+          fillOpacity={0.35}
+          stroke="var(--manim-blue)"
+          strokeOpacity={0.28}
+          strokeWidth={1}
+          pointerEvents="none"
+        />
+      )}
+      {colStartCell && colEndCell && (
+        <rect
+          x={colStartCell.x - MATRIX_CELL_W / 2 - 1}
+          y={colStartCell.y - MATRIX_CELL_H / 2 - 2}
+          width={MATRIX_CELL_W + 2}
+          height={colEndCell.y - colStartCell.y + MATRIX_CELL_H + 4}
+          rx={10}
+          fill="var(--manim-cyan-soft)"
+          fillOpacity={0.3}
+          stroke="var(--manim-cyan)"
+          strokeOpacity={0.28}
+          strokeWidth={1}
+          pointerEvents="none"
+        />
+      )}
+
       {/* Column Headers */}
       {Array.from({ length: cols }).map((_, c) => {
         const firstCell = layout.nodePositions[`0_${c}`];
         if (!firstCell) return null;
+        const isActiveCol = activeCol === c;
         return (
-          <text
-            key={`col_${c}`}
-            x={firstCell.x}
-            y={firstCell.y - MATRIX_CELL_H / 2 - 8}
-            textAnchor="middle"
-            fill="var(--text-muted)"
-            fontSize={10.5}
-            className="font-mono-code select-none"
-          >
-            c={c}
-          </text>
+          <g key={`col_${c}`} transform={`translate(${firstCell.x}, ${firstCell.y - MATRIX_CELL_H / 2 - 12})`}>
+            {isActiveCol && (
+              <rect
+                x={-18}
+                y={-9}
+                width={36}
+                height={17}
+                rx={8.5}
+                fill="var(--manim-cyan-soft)"
+                stroke="var(--manim-cyan)"
+                strokeWidth={1.2}
+              />
+            )}
+            <text
+              y={3.5}
+              textAnchor="middle"
+              fill={isActiveCol ? 'var(--manim-cyan)' : 'var(--text-muted)'}
+              fontSize={10.5}
+              fontWeight={isActiveCol ? 700 : 500}
+              className="font-mono-code select-none"
+            >
+              {colCursor ? `${colCursor.name}=${c}` : `c=${c}`}
+            </text>
+          </g>
         );
       })}
 
@@ -132,19 +197,34 @@ export const MatrixRenderer: React.FC<RendererCommonProps> = ({
       {rows.map((row, r) => {
         if (!Array.isArray(row)) return null;
         const firstInRow = layout.nodePositions[`${r}_0`];
+        const isActiveRow = activeRow === r;
         return (
           <g key={`row_${r}`}>
             {firstInRow && (
-              <text
-                x={firstInRow.x - MATRIX_CELL_W / 2 - 12}
-                y={firstInRow.y + 4}
-                textAnchor="end"
-                fill="var(--text-muted)"
-                fontSize={10.5}
-                className="font-mono-code select-none"
-              >
-                r={r}
-              </text>
+              <g transform={`translate(${firstInRow.x - MATRIX_CELL_W / 2 - 24}, ${firstInRow.y})`}>
+                {isActiveRow && (
+                  <rect
+                    x={-18}
+                    y={-9}
+                    width={36}
+                    height={18}
+                    rx={9}
+                    fill="var(--manim-blue-soft)"
+                    stroke="var(--manim-blue)"
+                    strokeWidth={1.2}
+                  />
+                )}
+                <text
+                  y={3.8}
+                  textAnchor="middle"
+                  fill={isActiveRow ? 'var(--manim-blue)' : 'var(--text-muted)'}
+                  fontSize={10.5}
+                  fontWeight={isActiveRow ? 700 : 500}
+                  className="font-mono-code select-none"
+                >
+                  {rowCursor ? `${rowCursor.name}=${r}` : `r=${r}`}
+                </text>
+              </g>
             )}
             {row.map((val, c) => {
               const key = `${r}_${c}`;
@@ -154,13 +234,16 @@ export const MatrixRenderer: React.FC<RendererCommonProps> = ({
               const isDragging = draggingKey === dragId;
               const diff = updatedCells.get(key);
               const active = isAnimating && Boolean(diff);
+              const isCrosshairFocus = activeRow === r && activeCol === c;
 
               const ratio = typeof val === 'number' && val > 0 ? Math.min(1, val / maxNum) : 0;
               const fill = active
                 ? 'var(--manim-emerald-soft)'
-                : ratio > 0
-                  ? `rgba(56, 189, 248, ${(0.05 + ratio * 0.14).toFixed(2)})`
-                  : 'var(--cell-fill)';
+                : isCrosshairFocus
+                  ? 'var(--manim-gold-soft)'
+                  : ratio > 0
+                    ? `rgba(56, 189, 248, ${(0.06 + ratio * 0.16).toFixed(2)})`
+                    : 'var(--cell-fill)';
 
               return (
                 <g
@@ -173,32 +256,46 @@ export const MatrixRenderer: React.FC<RendererCommonProps> = ({
                       screenX: e.clientX,
                       screenY: e.clientY,
                       title: `${entity.name}[${r}][${c}]`,
-                      subtitle: '二维矩阵单元格',
+                      subtitle: isCrosshairFocus ? '当前聚焦 DP 状态格' : '二维矩阵单元格',
                       cppType: entity.cpp_type,
                       fields: [
                         { label: '坐标 (r, c)', value: `(${r}, ${c})`, accent: true },
-                        { label: '当前值', value: String(val) },
+                        { label: '当前值', value: formatShortVal(val) },
                       ],
                       changeInfo: diff
-                        ? { oldVal: String(diff.old_value ?? ''), newVal: String(diff.new_value ?? '') }
+                        ? { oldVal: formatShortVal(diff.old_value), newVal: formatShortVal(diff.new_value) }
                         : null,
                     })
                   }
                   onMouseLeave={() => onHover(null)}
                 >
                   {active && (
-                    <rect
-                      key={`mpulse_${stepKey}_${key}`}
-                      x={-MATRIX_CELL_W / 2 + 2}
-                      y={-MATRIX_CELL_H / 2 + 2}
-                      width={MATRIX_CELL_W - 4}
-                      height={MATRIX_CELL_H - 4}
-                      rx={8}
-                      fill="none"
-                      stroke="var(--manim-emerald)"
-                      strokeWidth={2.5}
-                      className="animate-pulse-ring"
-                    />
+                    <>
+                      <rect
+                        key={`mpulse1_${stepKey}_${key}`}
+                        x={-MATRIX_CELL_W / 2 + 2}
+                        y={-MATRIX_CELL_H / 2 + 2}
+                        width={MATRIX_CELL_W - 4}
+                        height={MATRIX_CELL_H - 4}
+                        rx={8}
+                        fill="none"
+                        stroke="var(--manim-emerald)"
+                        strokeWidth={2.6}
+                        className="animate-pulse-ring"
+                      />
+                      <rect
+                        key={`mpulse2_${stepKey}_${key}`}
+                        x={-MATRIX_CELL_W / 2 + 2}
+                        y={-MATRIX_CELL_H / 2 + 2}
+                        width={MATRIX_CELL_W - 4}
+                        height={MATRIX_CELL_H - 4}
+                        rx={8}
+                        fill="none"
+                        stroke="var(--manim-emerald)"
+                        strokeWidth={1.8}
+                        className="animate-pulse-ring-delayed"
+                      />
+                    </>
                   )}
                   <rect
                     x={-MATRIX_CELL_W / 2 + 2}
@@ -207,9 +304,9 @@ export const MatrixRenderer: React.FC<RendererCommonProps> = ({
                     height={MATRIX_CELL_H - 4}
                     rx={8}
                     fill={fill}
-                    stroke={active ? 'var(--manim-emerald)' : 'var(--cell-stroke)'}
-                    strokeWidth={active ? 2.2 : 1.15}
-                    filter={active ? 'url(#manim-glow)' : undefined}
+                    stroke={active ? 'var(--manim-emerald)' : isCrosshairFocus ? 'var(--manim-gold)' : 'var(--cell-stroke)'}
+                    strokeWidth={active ? 2.4 : isCrosshairFocus ? 2 : 1.15}
+                    filter={active || isCrosshairFocus ? 'url(#manim-glow)' : undefined}
                   />
                   <text
                     x={0}

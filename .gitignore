@@ -49,6 +49,12 @@ cppflow_*/
 *.sln
 *.sw?
 
+# Portable build artifacts
+dist_portable/
+build/
+*.spec
+.cache/
+
 # OS generated files
 .DS_Store
 Thumbs.db

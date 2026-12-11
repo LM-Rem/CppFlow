@@ -10,10 +10,11 @@ from pathlib import Path
 from typing import Dict, Tuple
 
 from models import TraceRequest, TraceResponse
+from runtime_paths import get_gdb_tracer_script, get_temp_base_dir, resolve_toolchain
 from trace_analyzer import analyze_raw_trace
 
-BACKEND_DIR = Path(__file__).resolve().parent
-GDB_TRACER_SCRIPT = BACKEND_DIR / "gdb_tracer.py"
+GDB_TRACER_SCRIPT = get_gdb_tracer_script()
+NO_WINDOW_FLAGS = getattr(subprocess, "CREATE_NO_WINDOW", 0) if os.name == "nt" else 0
 
 # Basic local security guardrails against accidental destructive calls
 FORBIDDEN_PATTERNS = [
@@ -54,15 +55,26 @@ class LocalMinGWRunner(SandboxRunner):
     def __init__(self, compile_timeout: int = 12, run_timeout: int = 18):
         self.compile_timeout = compile_timeout
         self.run_timeout = run_timeout
-        self.gpp = shutil.which("g++") or "g++"
-        self.gdb = shutil.which("gdb") or "gdb"
+        self.gpp, self.gdb, self.toolchain_bin, self.toolchain_mode = resolve_toolchain()
+
+    def _build_env(self) -> Dict[str, str]:
+        env = os.environ.copy()
+        if self.toolchain_bin is not None:
+            # Put bundled portable toolchain (and its opt/bin Python DLLs if present) first on PATH
+            extra_paths = [str(self.toolchain_bin)]
+            opt_bin = self.toolchain_bin.parent / "opt" / "bin"
+            if opt_bin.exists():
+                extra_paths.append(str(opt_bin))
+            env["PATH"] = os.pathsep.join(extra_paths + [env.get("PATH", "")])
+        return env
 
     def compile_and_trace(self, req: TraceRequest) -> TraceResponse:
         safety_err = check_code_safety(req.code)
         if safety_err:
             return TraceResponse(ok=False, error_type="security", error=safety_err)
 
-        work_dir = Path(tempfile.mkdtemp(prefix="cppflow_"))
+        temp_base = get_temp_base_dir()
+        work_dir = Path(tempfile.mkdtemp(prefix="cppflow_", dir=str(temp_base)))
         try:
             src_path = work_dir / "main.cpp"
             exe_path = work_dir / ("prog.exe" if os.name == "nt" else "prog")
@@ -73,6 +85,8 @@ class LocalMinGWRunner(SandboxRunner):
             src_path.write_text(UNBUF_PREAMBLE + req.code + "\n", encoding="utf-8")
             stdin_path.write_text(req.stdin or "", encoding="utf-8")
             stdout_path.write_text("", encoding="utf-8")
+
+            base_env = self._build_env()
 
             # 1. Compile with debug info and no optimization so every line & variable is crisp
             compile_cmd = [
@@ -94,6 +108,8 @@ class LocalMinGWRunner(SandboxRunner):
                     errors="replace",
                     timeout=self.compile_timeout,
                     cwd=str(work_dir),
+                    env=base_env,
+                    creationflags=NO_WINDOW_FLAGS,
                 )
             except subprocess.TimeoutExpired:
                 return TraceResponse(ok=False, error_type="timeout", error="C++ 编译超时，请检查代码是否包含复杂模板循环。")
@@ -105,19 +121,20 @@ class LocalMinGWRunner(SandboxRunner):
             compile_warnings = (comp.stderr or "").replace(str(work_dir) + os.sep, "").strip()
 
             # 2. Execute under GDB Python tracer
-            env = os.environ.copy()
+            env = base_env.copy()
             env["CPPFLOW_SOURCE_FILE"] = "main.cpp"
             env["CPPFLOW_OUTPUT_JSON"] = str(trace_json_path)
             env["CPPFLOW_STDOUT_FILE"] = str(stdout_path)
             env["CPPFLOW_STDIN_FILE"] = str(stdin_path)
             env["CPPFLOW_MAX_STEPS"] = str(req.max_steps)
 
+            tracer_script = get_gdb_tracer_script()
             gdb_cmd = [
                 self.gdb,
                 "--batch",
                 "-q",
                 "-x",
-                str(GDB_TRACER_SCRIPT),
+                str(tracer_script),
                 str(exe_path),
             ]
 
@@ -131,6 +148,7 @@ class LocalMinGWRunner(SandboxRunner):
                     timeout=self.run_timeout,
                     cwd=str(work_dir),
                     env=env,
+                    creationflags=NO_WINDOW_FLAGS,
                 )
             except subprocess.TimeoutExpired:
                 return TraceResponse(

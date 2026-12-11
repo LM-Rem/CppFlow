@@ -1,4 +1,5 @@
 import React from 'react';
+import { measureTextWidth } from '../../engine/labelPlacer';
 import { formatShortVal, type RendererCommonProps } from './types';
 
 interface MapEntry {
@@ -27,6 +28,10 @@ export const HashMapRenderer: React.FC<RendererCommonProps> = ({
       .map((d) => String(d.key))
   );
 
+  const nameW = measureTextWidth(entity.name, 12.5);
+  const mapMeta = `Map (${entries.length})`;
+  const mapHeaderW = Math.max(132, 26 + nameW + 10 + measureTextWidth(mapMeta, 10.5) + 14);
+
   return (
     <g>
       {/* Container Header */}
@@ -50,13 +55,13 @@ export const HashMapRenderer: React.FC<RendererCommonProps> = ({
         }
         onMouseLeave={() => onHover(null)}
       >
-        <rect width={196} height={28} rx={14} fill="var(--bg-surface-solid)" stroke="var(--border-strong)" />
+        <rect width={mapHeaderW} height={28} rx={14} fill="var(--bg-surface-solid)" stroke="var(--border-strong)" />
         <circle cx={14} cy={14} r={4} fill="var(--manim-violet)" />
-        <text x={26} y={18} fill="var(--text-primary)" fontSize={12.5} fontWeight={700} className="font-mono-code">
+        <text x={25} y={18} fill="var(--text-primary)" fontSize={12.5} fontWeight={700} className="font-mono-code">
           {entity.name}
         </text>
-        <text x={26 + entity.name.length * 8 + 10} y={18} fill="var(--text-muted)" fontSize={10.5} className="font-mono-code">
-          Map ({entries.length})
+        <text x={25 + nameW + 8} y={18} fill="var(--text-muted)" fontSize={10.5} className="font-mono-code">
+          {mapMeta}
         </text>
       </g>
 
@@ -137,11 +142,26 @@ export const HashMapRenderer: React.FC<RendererCommonProps> = ({
                 x2={20}
                 y2={0}
                 stroke={isUpdated ? 'var(--manim-gold)' : 'var(--edge-stroke)'}
-                strokeWidth={isUpdated ? 2.2 : 1.5}
+                strokeWidth={isUpdated ? 2.4 : 1.5}
                 markerEnd={isUpdated ? 'url(#arrow-gold)' : 'url(#arrow-muted)'}
+                className={isUpdated ? 'animate-manim-draw' : ''}
               />
 
-              {/* Value Pill */}
+              {/* Value Pill + Pulse Ring on Insert/Update */}
+              {isUpdated && (
+                <rect
+                  key={`mpulse_${stepKey}_${kStr}`}
+                  x={28}
+                  y={-15}
+                  width={96}
+                  height={30}
+                  rx={8}
+                  fill="none"
+                  stroke="var(--manim-emerald)"
+                  strokeWidth={2.5}
+                  className="animate-pulse-ring"
+                />
+              )}
               <rect
                 x={28}
                 y={-15}

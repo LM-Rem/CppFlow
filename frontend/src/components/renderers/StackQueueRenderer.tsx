@@ -1,4 +1,5 @@
 import React from 'react';
+import { measureTextWidth } from '../../engine/labelPlacer';
 import { formatShortVal, type RendererCommonProps } from './types';
 
 export const StackQueueRenderer: React.FC<RendererCommonProps> = ({
@@ -20,11 +21,15 @@ export const StackQueueRenderer: React.FC<RendererCommonProps> = ({
   const pushedDiff = entityDiffs.find((d) => d.kind === 'STACK_PUSH' || d.kind === 'QUEUE_ENQUEUE');
   const poppedDiff = entityDiffs.find((d) => d.kind === 'STACK_POP' || d.kind === 'QUEUE_DEQUEUE');
 
+  const nameW = measureTextWidth(entity.name, 12.5);
+
   if (isStack) {
     const chamberW = 124;
     const chamberX = layout.origin.x + (layout.width - chamberW) / 2;
     const chamberTopY = layout.origin.y + 42;
     const chamberBottomY = layout.origin.y + layout.height - 14;
+    const metaStr = `Stack (${elements.length})`;
+    const headerW = Math.max(126, 26 + nameW + 10 + measureTextWidth(metaStr, 10.5) + 14);
 
     return (
       <g>
@@ -49,13 +54,13 @@ export const StackQueueRenderer: React.FC<RendererCommonProps> = ({
           }
           onMouseLeave={() => onHover(null)}
         >
-          <rect width={156} height={28} rx={14} fill="var(--bg-surface-solid)" stroke="var(--border-strong)" />
+          <rect width={headerW} height={28} rx={14} fill="var(--bg-surface-solid)" stroke="var(--border-strong)" />
           <circle cx={14} cy={14} r={4} fill="var(--manim-rose)" />
-          <text x={26} y={18} fill="var(--text-primary)" fontSize={12.5} fontWeight={700} className="font-mono-code">
+          <text x={25} y={18} fill="var(--text-primary)" fontSize={12.5} fontWeight={700} className="font-mono-code">
             {entity.name}
           </text>
-          <text x={26 + entity.name.length * 8 + 10} y={18} fill="var(--text-muted)" fontSize={10.5} className="font-mono-code">
-            Stack ({elements.length})
+          <text x={25 + nameW + 8} y={18} fill="var(--text-muted)" fontSize={10.5} className="font-mono-code">
+            {metaStr}
           </text>
         </g>
 
@@ -63,7 +68,7 @@ export const StackQueueRenderer: React.FC<RendererCommonProps> = ({
         <path
           d={`M ${chamberX} ${chamberTopY} L ${chamberX} ${chamberBottomY} Q ${chamberX} ${chamberBottomY + 8} ${chamberX + 8} ${chamberBottomY + 8} L ${chamberX + chamberW - 8} ${chamberBottomY + 8} Q ${chamberX + chamberW} ${chamberBottomY + 8} ${chamberX + chamberW} ${chamberBottomY} L ${chamberX + chamberW} ${chamberTopY}`}
           fill="var(--bg-surface-solid)"
-          fillOpacity={0.35}
+          fillOpacity={0.38}
           stroke="var(--border-strong)"
           strokeWidth={2}
         />
@@ -81,7 +86,7 @@ export const StackQueueRenderer: React.FC<RendererCommonProps> = ({
           </text>
         )}
 
-        {/* Stack Items */}
+        {/* Stack Items with Kinetic Drop-In Push */}
         {elements.map((val, i) => {
           const pos = layout.nodePositions[String(i)];
           if (!pos) return null;
@@ -104,14 +109,14 @@ export const StackQueueRenderer: React.FC<RendererCommonProps> = ({
                   subtitle: '栈元素',
                   cppType: entity.cpp_type,
                   fields: [
-                    { label: '值', value: String(val), accent: true },
+                    { label: '值', value: formatShortVal(val), accent: true },
                     { label: '层级', value: isTop ? '栈顶 TOP' : `距栈底 ${i}` },
                   ],
                 })
               }
               onMouseLeave={() => onHover(null)}
             >
-              <g className={isNew ? 'animate-manim-bloom' : ''}>
+              <g key={isNew ? `stpush_${stepKey}_${i}` : undefined} className={isNew ? 'animate-stack-push' : ''}>
                 <rect
                   x={-52}
                   y={-18}
@@ -120,7 +125,7 @@ export const StackQueueRenderer: React.FC<RendererCommonProps> = ({
                   rx={9}
                   fill={isNew ? 'var(--manim-emerald-soft)' : isTop ? 'var(--manim-rose-soft)' : 'var(--cell-fill)'}
                   stroke={isNew ? 'var(--manim-emerald)' : isTop ? 'var(--manim-rose)' : 'var(--cell-stroke)'}
-                  strokeWidth={isTop || isNew ? 2 : 1.2}
+                  strokeWidth={isTop || isNew ? 2.2 : 1.2}
                   filter={isNew ? 'url(#manim-glow)' : undefined}
                 />
                 <text y={5} textAnchor="middle" fill="var(--node-text)" fontSize={14.5} fontWeight={700} className="font-mono-code select-none">
@@ -136,17 +141,30 @@ export const StackQueueRenderer: React.FC<RendererCommonProps> = ({
           );
         })}
 
-        {/* Floating Pop Ghost Indicator */}
+        {/* Kinetic Rising Pop Ghost Indicator */}
         {isAnimating && poppedDiff && (
           <g
             key={`popghost_${stepKey}`}
-            transform={`translate(${layout.origin.x + layout.width / 2}, ${chamberTopY - 12})`}
-            opacity={0.85}
+            transform={`translate(${layout.origin.x + layout.width / 2}, ${chamberTopY - 8})`}
+            pointerEvents="none"
           >
-            <rect x={-40} y={-14} width={80} height={26} rx={13} fill="var(--manim-rose-soft)" stroke="var(--manim-rose)" strokeDasharray="3 2" />
-            <text y={3} textAnchor="middle" fill="var(--manim-rose)" fontSize={11.5} fontWeight={700} className="font-mono-code">
-              ↑ {formatShortVal(poppedDiff.old_value)}
-            </text>
+            <g className="animate-stack-pop">
+              <rect
+                x={-42}
+                y={-14}
+                width={84}
+                height={26}
+                rx={13}
+                fill="var(--manim-rose-soft)"
+                stroke="var(--manim-rose)"
+                strokeWidth={1.6}
+                strokeDasharray="3 2"
+                filter="url(#manim-glow)"
+              />
+              <text y={3} textAnchor="middle" fill="var(--manim-rose)" fontSize={11.5} fontWeight={700} className="font-mono-code">
+                ↑ {formatShortVal(poppedDiff.old_value)}
+              </text>
+            </g>
           </g>
         )}
       </g>
@@ -158,6 +176,8 @@ export const StackQueueRenderer: React.FC<RendererCommonProps> = ({
   const laneY = layout.origin.y + 38;
   const laneW = layout.width - 24;
   const laneH = 48;
+  const qMeta = `Queue (${elements.length})`;
+  const qHeaderW = Math.max(132, 26 + nameW + 10 + measureTextWidth(qMeta, 10.5) + 14);
 
   return (
     <g>
@@ -181,17 +201,26 @@ export const StackQueueRenderer: React.FC<RendererCommonProps> = ({
         }
         onMouseLeave={() => onHover(null)}
       >
-        <rect width={164} height={28} rx={14} fill="var(--bg-surface-solid)" stroke="var(--border-strong)" />
+        <rect width={qHeaderW} height={28} rx={14} fill="var(--bg-surface-solid)" stroke="var(--border-strong)" />
         <circle cx={14} cy={14} r={4} fill="var(--manim-emerald)" />
-        <text x={26} y={18} fill="var(--text-primary)" fontSize={12.5} fontWeight={700} className="font-mono-code">
+        <text x={25} y={18} fill="var(--text-primary)" fontSize={12.5} fontWeight={700} className="font-mono-code">
           {entity.name}
         </text>
-        <text x={26 + entity.name.length * 8 + 10} y={18} fill="var(--text-muted)" fontSize={10.5} className="font-mono-code">
-          Queue ({elements.length})
+        <text x={25 + nameW + 8} y={18} fill="var(--text-muted)" fontSize={10.5} className="font-mono-code">
+          {qMeta}
         </text>
       </g>
 
       {/* Open Horizontal Queue Channel */}
+      <rect
+        x={laneX}
+        y={laneY}
+        width={laneW}
+        height={laneH}
+        rx={8}
+        fill="var(--bg-surface-solid)"
+        fillOpacity={0.26}
+      />
       <line x1={laneX} y1={laneY} x2={laneX + laneW} y2={laneY} stroke="var(--border-strong)" strokeWidth={2} />
       <line x1={laneX} y1={laneY + laneH} x2={laneX + laneW} y2={laneY + laneH} stroke="var(--border-strong)" strokeWidth={2} />
       <text x={laneX + 4} y={laneY + laneH + 15} fill="var(--manim-cyan)" fontSize={9.5} fontWeight={700} className="font-mono-code">
@@ -229,12 +258,12 @@ export const StackQueueRenderer: React.FC<RendererCommonProps> = ({
                 title: `${entity.name}[${i}]`,
                 subtitle: isFront ? '队首元素 FRONT' : isRear ? '队尾元素 REAR' : '队列元素',
                 cppType: entity.cpp_type,
-                fields: [{ label: '值', value: String(val), accent: true }],
+                fields: [{ label: '值', value: formatShortVal(val), accent: true }],
               })
             }
             onMouseLeave={() => onHover(null)}
           >
-            <g className={isEnqueued ? 'animate-manim-bloom' : ''}>
+            <g key={isEnqueued ? `qenq_${stepKey}_${i}` : undefined} className={isEnqueued ? 'animate-queue-in' : ''}>
               <rect
                 x={-26}
                 y={-18}
@@ -243,7 +272,7 @@ export const StackQueueRenderer: React.FC<RendererCommonProps> = ({
                 rx={9}
                 fill={isEnqueued ? 'var(--manim-emerald-soft)' : isFront ? 'var(--manim-blue-soft)' : 'var(--cell-fill)'}
                 stroke={isEnqueued ? 'var(--manim-emerald)' : isFront ? 'var(--manim-cyan)' : 'var(--cell-stroke)'}
-                strokeWidth={isFront || isEnqueued ? 2 : 1.2}
+                strokeWidth={isFront || isEnqueued ? 2.2 : 1.2}
                 filter={isEnqueued ? 'url(#manim-glow)' : undefined}
               />
               <text y={5} textAnchor="middle" fill="var(--node-text)" fontSize={14} fontWeight={700} className="font-mono-code select-none">
@@ -254,13 +283,26 @@ export const StackQueueRenderer: React.FC<RendererCommonProps> = ({
         );
       })}
 
-      {/* Floating Dequeue Indicator */}
+      {/* Kinetic Sliding Dequeue Ghost Indicator */}
       {isAnimating && poppedDiff && (
-        <g key={`deqghost_${stepKey}`} transform={`translate(${laneX - 24}, ${laneY + laneH / 2})`}>
-          <rect x={-26} y={-14} width={52} height={28} rx={14} fill="var(--manim-gold-soft)" stroke="var(--manim-gold)" strokeDasharray="3 2" />
-          <text y={4} textAnchor="middle" fill="var(--manim-gold)" fontSize={11.5} fontWeight={700} className="font-mono-code">
-            ← {formatShortVal(poppedDiff.old_value)}
-          </text>
+        <g key={`deqghost_${stepKey}`} transform={`translate(${laneX - 24}, ${laneY + laneH / 2})`} pointerEvents="none">
+          <g className="animate-queue-out">
+            <rect
+              x={-28}
+              y={-14}
+              width={56}
+              height={28}
+              rx={14}
+              fill="var(--manim-gold-soft)"
+              stroke="var(--manim-gold)"
+              strokeWidth={1.6}
+              strokeDasharray="3 2"
+              filter="url(#manim-glow)"
+            />
+            <text y={4} textAnchor="middle" fill="var(--manim-gold)" fontSize={11.5} fontWeight={700} className="font-mono-code">
+              ← {formatShortVal(poppedDiff.old_value)}
+            </text>
+          </g>
         </g>
       )}
     </g>

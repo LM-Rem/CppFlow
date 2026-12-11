@@ -6,15 +6,24 @@ import { FloatingPanel } from './FloatingPanel';
 interface RoleLegendBarProps {
   roleCards: FlowVarRole[];
   phase: ExecutionPhase;
+  highlightedVar?: string | null;
+  onHighlightVar?: (name: string | null) => void;
 }
 
 /**
- * Persistent, anti-flicker Variable Role Legend — draggable via title bar & height-resizable via bottom handle.
+ * Persistent, anti-flicker Variable Role Legend — compact high-density cards so 5+ variables stay visible at once,
+ * with live canvas cross-highlighting on hover!
  */
-export const RoleLegendBar: React.FC<RoleLegendBarProps> = ({ roleCards, phase }) => {
+export const RoleLegendBar: React.FC<RoleLegendBarProps> = ({
+  roleCards,
+  phase,
+  highlightedVar,
+  onHighlightVar,
+}) => {
   if (!roleCards || roleCards.length === 0) return null;
 
   const isAnimating = phase === 'canvas_animate';
+  const idealHeight = Math.min(324, Math.max(118, roleCards.length * 57 + 16));
 
   return (
     <FloatingPanel
@@ -24,36 +33,45 @@ export const RoleLegendBar: React.FC<RoleLegendBarProps> = ({ roleCards, phase }
       badgeBg="var(--manim-gold-soft)"
       badgeColor="var(--manim-gold)"
       defaultLeft={12}
-      defaultTop={106}
-      width={228}
-      defaultBodyHeight={236}
+      defaultTop={104}
+      width={234}
+      defaultBodyHeight={idealHeight}
       minBodyHeight={84}
       maxBodyHeight={520}
     >
-      <div className="px-2.5 py-2 space-y-1.5">
+      <div className="px-2 py-1.5 space-y-1.5">
         {roleCards.map((card) => {
           const { solid, soft } = flowColorVar(card.color);
           const isChanged = isAnimating && card.status === 'changed';
           const isDimmed = card.status === 'dimmed' || card.status === 'uninitialized';
+          const isHovered = highlightedVar === card.name;
 
           return (
             <div
               key={card.name}
-              className="rounded-xl px-2.5 py-1.5 border transition-all duration-200"
+              onMouseEnter={() => onHighlightVar?.(card.name)}
+              onMouseLeave={() => onHighlightVar?.(null)}
+              className="rounded-xl px-2.5 py-1.5 border transition-all duration-200 cursor-default"
               style={{
-                opacity: isDimmed ? 0.52 : 1,
-                background: isChanged ? soft : 'var(--bg-canvas)',
-                borderColor: isChanged ? solid : 'var(--border-subtle)',
-                boxShadow: isChanged ? `0 0 12px ${soft}` : undefined,
+                opacity: isDimmed && !isHovered ? 0.52 : 1,
+                background: isChanged || isHovered ? soft : 'var(--bg-canvas)',
+                borderColor: isChanged || isHovered ? solid : 'var(--border-subtle)',
+                boxShadow: isChanged || isHovered ? `0 0 12px ${soft}` : undefined,
               }}
-              title={card.desc || `${card.name}: ${card.label}`}
+              title={card.desc ? `${card.name} (${card.label})：${card.desc}` : `${card.name}: ${card.label}`}
             >
-              {/* Row 1: Variable identifier + live value badge */}
-              <div className="flex items-center justify-between gap-2">
+              {/* Row 1: Identifier + Role Tag + Live Value */}
+              <div className="flex items-center justify-between gap-1.5">
                 <div className="flex items-center gap-1.5 min-w-0">
                   <span className="w-2 h-2 rounded-full shrink-0" style={{ background: solid }} />
                   <span className="text-xs font-bold font-mono-code shrink-0" style={{ color: solid }}>
                     {card.name}
+                  </span>
+                  <span
+                    className="text-[10px] font-semibold px-1.5 py-0.2 rounded truncate"
+                    style={{ background: soft, color: solid }}
+                  >
+                    {card.label}
                   </span>
                 </div>
 
@@ -64,7 +82,7 @@ export const RoleLegendBar: React.FC<RoleLegendBarProps> = ({ roleCards, phase }
                     </span>
                   ) : (
                     <span
-                      className="px-1.5 py-0.5 rounded-md font-semibold max-w-[116px] truncate"
+                      className="px-1.5 py-0.5 rounded-md font-semibold max-w-[92px] truncate"
                       style={{
                         background: 'var(--bg-surface-solid)',
                         color: isDimmed ? 'var(--text-muted)' : 'var(--text-primary)',
@@ -76,20 +94,15 @@ export const RoleLegendBar: React.FC<RoleLegendBarProps> = ({ roleCards, phase }
                 </div>
               </div>
 
-              {/* Row 2: Full Chinese role title + concise description */}
-              <div className="mt-1 flex flex-wrap items-baseline gap-x-1.5 gap-y-0.5">
-                <span
-                  className="text-[10.5px] font-semibold px-1.5 py-0.2 rounded shrink-0"
-                  style={{ background: soft, color: solid }}
+              {/* Row 2: Single-line crisp description (full text in native tooltip) */}
+              {card.desc && (
+                <div
+                  className="mt-1 text-[10px] leading-snug truncate"
+                  style={{ color: 'var(--text-secondary)' }}
                 >
-                  {card.label}
-                </span>
-                {card.desc && (
-                  <span className="text-[10px] leading-snug" style={{ color: 'var(--text-secondary)' }}>
-                    {card.desc}
-                  </span>
-                )}
-              </div>
+                  {card.desc}
+                </div>
+              )}
             </div>
           );
         })}

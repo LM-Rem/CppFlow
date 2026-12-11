@@ -445,6 +445,8 @@ def capture_stack_and_heap(frame_last_line: dict):
 
     for depth_idx, (frame, sal) in enumerate(raw_frames):
         func_name = frame.name() or "unknown"
+        fn_parts = [p.split("<")[0].strip() for p in func_name.split("::")]
+        is_ctor_frame = len(fn_parts) >= 2 and fn_parts[-1] == fn_parts[-2]
         cur_line = sal.line
         frame_key = f"{depth_idx}:{func_name}"
         prev_frame_line = frame_last_line.get(frame_key)
@@ -465,6 +467,9 @@ def capture_stack_and_heap(frame_last_line: dict):
                         continue
                     name = sym.name
                     if name in seen_names or name.startswith("__"):
+                        continue
+                    # Skip implicit `this` inside struct constructors so uninitialized heap garbage is never crawled!
+                    if name == "this" and is_ctor_frame:
                         continue
                     if not sym.is_argument:
                         if sym.line > cur_line:

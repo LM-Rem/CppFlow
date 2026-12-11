@@ -34,9 +34,9 @@ export const CallStackOverlay: React.FC<CallStackOverlayProps> = ({ frames, diff
       badgeBg="var(--manim-violet-soft)"
       badgeColor="var(--manim-violet)"
       defaultLeft={12}
-      defaultBottom={88}
-      width={228}
-      defaultBodyHeight={156}
+      defaultBottom={90}
+      width={234}
+      defaultBodyHeight={148}
       minBodyHeight={76}
       maxBodyHeight={460}
     >

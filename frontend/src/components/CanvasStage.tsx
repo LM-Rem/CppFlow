@@ -1,8 +1,10 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Maximize2, RotateCcw, ZoomIn, ZoomOut, Move } from 'lucide-react';
+import { Maximize2, RotateCcw, ZoomIn, ZoomOut, Move, Play, Eye, EyeOff, Sparkles } from 'lucide-react';
 import type {
+  ArrayDisplayMode,
   DataStructureKind,
   ExecutionPhase,
+  FlowMeta,
   HoverInspectTarget,
   Point,
   TraceStep,
@@ -20,11 +22,18 @@ import { CinemaOverlayLayer } from './renderers/CinemaOverlayLayer';
 interface CanvasStageProps {
   svgRef: React.RefObject<SVGSVGElement | null>;
   step: TraceStep | null;
+  flowMeta: FlowMeta | null;
   traceSessionId: number;
   phase: ExecutionPhase;
   animProgress: number;
   viewOverrides: Record<string, DataStructureKind>;
   layoutOverrides: LayoutOverrides;
+  arrayDisplayMode: ArrayDisplayMode;
+  onToggleArrayMode: () => void;
+  highlightedVar: string | null;
+  panelsVisible: boolean;
+  onTogglePanelsVisible: () => void;
+  onQuickStartPlay: () => void;
   onUpdateContainerOffset: (entityId: string, delta: Point) => void;
   onUpdateNodeOffset: (entityId: string, nodeId: string, delta: Point) => void;
   onResetLayout: () => void;
@@ -40,11 +49,18 @@ type DragSession =
 export const CanvasStage: React.FC<CanvasStageProps> = ({
   svgRef,
   step,
+  flowMeta,
   traceSessionId,
   phase,
   animProgress,
   viewOverrides,
   layoutOverrides,
+  arrayDisplayMode,
+  onToggleArrayMode,
+  highlightedVar,
+  panelsVisible,
+  onTogglePanelsVisible,
+  onQuickStartPlay,
   onUpdateContainerOffset,
   onUpdateNodeOffset,
   onResetLayout,
@@ -74,7 +90,6 @@ export const CanvasStage: React.FC<CanvasStageProps> = ({
     [entities, viewOverrides, layoutOverrides]
   );
 
-  // If program only has scalar variables (no containers/heap structures), show them as sleek floating Manim variable cards!
   const activeFrame = step?.frames?.[step.frames.length - 1] ?? null;
   const standaloneScalars = useMemo(() => {
     if (!activeFrame || entities.length > 0) return [];
@@ -93,25 +108,24 @@ export const CanvasStage: React.FC<CanvasStageProps> = ({
     let maxX = -Infinity;
     let maxY = -Infinity;
     for (const l of allLayouts) {
-      minX = Math.min(minX, l.origin.x - 36);
-      minY = Math.min(minY, l.origin.y - 36);
-      maxX = Math.max(maxX, l.origin.x + l.width + 52);
-      maxY = Math.max(maxY, l.origin.y + l.height + 52);
+      minX = Math.min(minX, l.origin.x - 42);
+      minY = Math.min(minY, l.origin.y - 44);
+      maxX = Math.max(maxX, l.origin.x + l.width + 54);
+      maxY = Math.max(maxY, l.origin.y + l.height + 54);
       for (const p of Object.values(l.nodePositions)) {
         minX = Math.min(minX, p.x - 68);
-        minY = Math.min(minY, p.y - 78);
+        minY = Math.min(minY, p.y - 82);
         maxX = Math.max(maxX, p.x + 92);
-        maxY = Math.max(maxY, p.y + 78);
+        maxY = Math.max(maxY, p.y + 82);
       }
     }
     const rect = svg.getBoundingClientRect();
     if (rect.width < 100 || rect.height < 100) return;
 
-    // Keep content comfortably clear of top phase/verdict banner, bottom playback dock & left rail
-    const hasLeftRail = (step?.role_cards?.length ?? 0) > 0 || (step?.frames?.length ?? 0) > 0;
-    const padTop = 114;
-    const padBottom = 126;
-    const padLeft = hasLeftRail ? Math.min(236, Math.round(rect.width * 0.27)) : 44;
+    const hasLeftRail = panelsVisible && ((step?.role_cards?.length ?? 0) > 0 || (step?.frames?.length ?? 0) > 0);
+    const padTop = 116;
+    const padBottom = 128;
+    const padLeft = hasLeftRail ? Math.min(242, Math.round(rect.width * 0.27)) : 44;
     const padRight = 32;
     const availW = Math.max(240, rect.width - padLeft - padRight);
     const availH = Math.max(200, rect.height - padTop - padBottom);
@@ -127,15 +141,20 @@ export const CanvasStage: React.FC<CanvasStageProps> = ({
       x: padLeft + availW / 2 - centerX * fitZ,
       y: padTop + availH / 2 - centerY * fitZ,
     });
-  }, [layouts, svgRef]);
+  }, [layouts, panelsVisible, step?.frames?.length, step?.role_cards?.length, svgRef]);
 
-  // Reset manual pan flag whenever a new trace starts
   useEffect(() => {
     userManuallyPannedRef.current = false;
     lastAutoFittedEntitiesSigRef.current = '';
   }, [traceSessionId]);
 
-  // Auto-fit gracefully when entities or their node counts grow (unless user manually panned/zoomed)
+  // Refit smoothly when toggling panels visibility unless user manually panned
+  useEffect(() => {
+    if (userManuallyPannedRef.current || entities.length === 0) return;
+    const id = requestAnimationFrame(() => handleFitView());
+    return () => cancelAnimationFrame(id);
+  }, [panelsVisible, arrayDisplayMode, entities.length, handleFitView]);
+
   const entitiesSig = entities
     .map((e) => {
       const nCount = Array.isArray(e.data.nodes)
@@ -150,6 +169,7 @@ export const CanvasStage: React.FC<CanvasStageProps> = ({
       return `${e.id}:${viewOverrides[e.id] ?? e.kind}:${nCount}`;
     })
     .join('|');
+
   useEffect(() => {
     if (!entitiesSig || userManuallyPannedRef.current) return;
     if (entitiesSig !== lastAutoFittedEntitiesSigRef.current) {
@@ -159,7 +179,6 @@ export const CanvasStage: React.FC<CanvasStageProps> = ({
     }
   }, [entitiesSig, handleFitView]);
 
-  // Window-level pointermove / pointerup listeners guarantee rock-solid multi-step dragging!
   useEffect(() => {
     const onWinMove = (e: PointerEvent) => {
       const session = dragRef.current;
@@ -204,7 +223,6 @@ export const CanvasStage: React.FC<CanvasStageProps> = ({
     };
   }, [onUpdateContainerOffset, onUpdateNodeOffset]);
 
-  // Native non-passive wheel listener: eliminates passive preventDefault warning and reads rect synchronously!
   useEffect(() => {
     const svg = svgRef.current;
     if (!svg) return;
@@ -278,6 +296,8 @@ export const CanvasStage: React.FC<CanvasStageProps> = ({
     [layoutOverrides.nodeOffsets, onHover]
   );
 
+  const showBriefingCard = Boolean(step && entities.length === 0 && standaloneScalars.length === 0);
+
   return (
     <div className="relative w-full h-full cppflow-canvas-bg overflow-hidden select-none">
       <svg
@@ -289,19 +309,21 @@ export const CanvasStage: React.FC<CanvasStageProps> = ({
         <defs>
           {/* Manim luminous soft aura filter */}
           <filter id="manim-glow" x="-40%" y="-40%" width="180%" height="180%">
-            <feGaussianBlur stdDeviation="4.2" result="blur" />
+            <feGaussianBlur stdDeviation="4" result="blur" />
             <feMerge>
               <feMergeNode in="blur" />
               <feMergeNode in="SourceGraphic" />
             </feMerge>
           </filter>
 
-          {/* Crisp SVG arrowheads in Manim accents */}
+          {/* Complete 6-color + muted crisp SVG arrowheads */}
           {[
             { id: 'arrow-blue', color: 'var(--manim-blue)' },
             { id: 'arrow-gold', color: 'var(--manim-gold)' },
             { id: 'arrow-emerald', color: 'var(--manim-emerald)' },
+            { id: 'arrow-rose', color: 'var(--manim-rose)' },
             { id: 'arrow-violet', color: 'var(--manim-violet)' },
+            { id: 'arrow-cyan', color: 'var(--manim-cyan)' },
             { id: 'arrow-muted', color: 'var(--edge-stroke)' },
           ].map((m) => (
             <marker
@@ -336,6 +358,9 @@ export const CanvasStage: React.FC<CanvasStageProps> = ({
               animProgress,
               stepKey: step?.step ?? 0,
               draggingKey,
+              arrayDisplayMode,
+              onToggleArrayMode,
+              highlightedVar,
               onStartContainerDrag: handleStartContainerDrag,
               onStartNodeDrag: handleStartNodeDrag,
               onHover,
@@ -352,7 +377,7 @@ export const CanvasStage: React.FC<CanvasStageProps> = ({
             return null;
           })}
 
-          {/* High-impact Manim Cinematography Layer: Comparison Laser Arches + Data-Flow Energy Beams */}
+          {/* High-impact Manim Cinematography Layer */}
           <CinemaOverlayLayer
             layouts={layouts}
             condition={step?.condition}
@@ -364,7 +389,7 @@ export const CanvasStage: React.FC<CanvasStageProps> = ({
 
           {/* Fallback scalar cards when code has only scalar variables */}
           {standaloneScalars.length > 0 && (
-            <g transform="translate(140, 210)">
+            <g transform="translate(260, 210)">
               {standaloneScalars.map((v, i) => {
                 const updated =
                   phase === 'canvas_animate' &&
@@ -411,6 +436,55 @@ export const CanvasStage: React.FC<CanvasStageProps> = ({
         </g>
       </svg>
 
+      {/* Cinematic Algorithm Briefing Stage (replaces blank void at Step 0 entry!) */}
+      {showBriefingCard && (
+        <div className="absolute inset-0 flex items-center justify-center pointer-events-none px-6">
+          <div
+            className="glass-panel rounded-3xl p-6 max-w-md w-full text-center pointer-events-auto border"
+            style={{ borderColor: 'var(--border-strong)' }}
+          >
+            <div
+              className="w-12 h-12 rounded-2xl mx-auto mb-3.5 flex items-center justify-center shadow-lg"
+              style={{ background: 'linear-gradient(135deg, var(--manim-blue-soft), var(--manim-violet-soft))', border: '1px solid var(--border-strong)' }}
+            >
+              <Sparkles className="w-5 h-5" style={{ color: 'var(--manim-blue)' }} />
+            </div>
+            <h2 className="text-base font-extrabold tracking-tight" style={{ color: 'var(--text-primary)' }}>
+              {flowMeta?.title || '程序准备就绪'}
+            </h2>
+            {flowMeta?.summary && (
+              <p className="text-xs mt-2 leading-relaxed" style={{ color: 'var(--text-secondary)' }}>
+                {flowMeta.summary}
+              </p>
+            )}
+            {flowMeta && flowMeta.phases.length > 0 && (
+              <div className="flex flex-wrap items-center justify-center gap-1.5 mt-4">
+                {flowMeta.phases.map((p, i) => (
+                  <span
+                    key={p}
+                    className="text-[10.5px] px-2 py-0.5 rounded-full font-medium"
+                    style={{ background: 'var(--bg-canvas)', color: 'var(--text-secondary)', border: '1px solid var(--border-subtle)' }}
+                  >
+                    {i + 1}. {p}
+                  </span>
+                ))}
+              </div>
+            )}
+            <button
+              onClick={onQuickStartPlay}
+              className="mt-5 inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold text-white shadow-lg transition-transform active:scale-95 cursor-pointer"
+              style={{
+                background: 'linear-gradient(135deg, #0284c7, #38bdf8)',
+                boxShadow: '0 6px 20px -4px rgba(56, 189, 248, 0.45)',
+              }}
+            >
+              <Play className="w-3.5 h-3.5 fill-current" />
+              <span>开始动画演绎 (Space)</span>
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* Empty Stage Hint before first run */}
       {!step && (
         <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none px-8 text-center">
@@ -427,11 +501,20 @@ export const CanvasStage: React.FC<CanvasStageProps> = ({
       )}
 
       {/* Bottom-Right Canvas Viewport Controls */}
-      <div className="absolute right-4 bottom-22 flex items-center gap-1.5 glass-panel rounded-xl p-1.5 shadow-lg">
+      <div className="absolute right-4 bottom-22 flex items-center gap-1 glass-panel rounded-xl p-1.5 shadow-lg">
+        <button
+          onClick={onTogglePanelsVisible}
+          title={panelsVisible ? '隐藏左侧看板与调用栈 (H)' : '显示左侧看板与调用栈 (H)'}
+          className="p-1.5 rounded-lg btn-ghost-surface transition-colors cursor-pointer"
+          style={{ color: panelsVisible ? 'var(--text-secondary)' : 'var(--manim-gold)' }}
+        >
+          {panelsVisible ? <Eye className="w-4 h-4" /> : <EyeOff className="w-4 h-4" />}
+        </button>
+        <div className="w-px h-4 mx-0.5" style={{ background: 'var(--border-subtle)' }} />
         <button
           onClick={() => setViewport((v) => ({ ...v, zoom: Math.min(2.6, v.zoom * 1.18) }))}
           title="放大画布"
-          className="p-1.5 rounded-lg hover:bg-white/10 transition-colors cursor-pointer"
+          className="p-1.5 rounded-lg btn-ghost-surface transition-colors cursor-pointer"
           style={{ color: 'var(--text-secondary)' }}
         >
           <ZoomIn className="w-4 h-4" />
@@ -442,16 +525,19 @@ export const CanvasStage: React.FC<CanvasStageProps> = ({
         <button
           onClick={() => setViewport((v) => ({ ...v, zoom: Math.max(0.35, v.zoom * 0.85) }))}
           title="缩小画布"
-          className="p-1.5 rounded-lg hover:bg-white/10 transition-colors cursor-pointer"
+          className="p-1.5 rounded-lg btn-ghost-surface transition-colors cursor-pointer"
           style={{ color: 'var(--text-secondary)' }}
         >
           <ZoomOut className="w-4 h-4" />
         </button>
         <div className="w-px h-4 mx-0.5" style={{ background: 'var(--border-subtle)' }} />
         <button
-          onClick={handleFitView}
+          onClick={() => {
+            userManuallyPannedRef.current = false;
+            handleFitView();
+          }}
           title="自适应居中视图"
-          className="p-1.5 rounded-lg hover:bg-white/10 transition-colors cursor-pointer"
+          className="p-1.5 rounded-lg btn-ghost-surface transition-colors cursor-pointer"
           style={{ color: 'var(--text-secondary)' }}
         >
           <Maximize2 className="w-4 h-4" />
@@ -464,7 +550,7 @@ export const CanvasStage: React.FC<CanvasStageProps> = ({
             requestAnimationFrame(() => handleFitView());
           }}
           title="重新整理布局（清除手动拖拽偏移）"
-          className="flex items-center gap-1 px-2 py-1 rounded-lg text-xs font-medium hover:bg-white/10 transition-colors cursor-pointer"
+          className="flex items-center gap-1 px-2 py-1 rounded-lg text-xs font-medium btn-ghost-surface transition-colors cursor-pointer"
           style={{ color: 'var(--manim-blue)' }}
         >
           <RotateCcw className="w-3.5 h-3.5" />

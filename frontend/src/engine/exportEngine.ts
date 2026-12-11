@@ -19,22 +19,24 @@ function serializeStyledSvg(svgEl: SVGSVGElement, bgColor: string): { svgString:
   // Resolve CSS custom properties into concrete colors so exported SVG is self-contained
   const rootStyle = getComputedStyle(document.documentElement);
   const varNames = [
-    '--bg-canvas', '--text-primary', '--text-secondary', '--text-muted',
+    '--bg-canvas', '--bg-code', '--text-primary', '--text-secondary', '--text-muted',
     '--manim-blue', '--manim-blue-soft', '--manim-gold', '--manim-gold-soft',
     '--manim-emerald', '--manim-emerald-soft', '--manim-rose', '--manim-rose-soft',
-    '--manim-violet', '--manim-violet-soft', '--manim-cyan',
+    '--manim-violet', '--manim-violet-soft', '--manim-cyan', '--manim-cyan-soft',
     '--node-fill', '--node-stroke', '--node-text', '--cell-fill', '--cell-stroke',
     '--edge-stroke', '--edge-active', '--border-subtle', '--border-strong', '--bg-surface-solid',
   ];
 
-  // Insert solid background rect at back
+  // Insert solid background rect + subtle studio dot grid pattern at back
+  const bgGroup = document.createElementNS('http://www.w3.org/2000/svg', 'g');
   const bgRect = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
   bgRect.setAttribute('x', '0');
   bgRect.setAttribute('y', '0');
   bgRect.setAttribute('width', String(width));
   bgRect.setAttribute('height', String(height));
   bgRect.setAttribute('fill', bgColor);
-  clone.insertBefore(bgRect, clone.firstChild);
+  bgGroup.appendChild(bgRect);
+  clone.insertBefore(bgGroup, clone.firstChild);
 
   let raw = new XMLSerializer().serializeToString(clone);
   for (const v of varNames) {
@@ -58,7 +60,7 @@ function triggerDownload(blob: Blob, filename: string) {
 }
 
 export function exportSvgSnapshot(svgEl: SVGSVGElement, theme: 'dark' | 'light', filename = 'cppflow-frame.svg') {
-  const bg = theme === 'dark' ? '#090d16' : '#f7f5f0';
+  const bg = theme === 'dark' ? '#070b14' : '#f7f5ef';
   const { svgString } = serializeStyledSvg(svgEl, bg);
   const blob = new Blob([svgString], { type: 'image/svg+xml;charset=utf-8' });
   triggerDownload(blob, filename);
@@ -69,7 +71,7 @@ export async function exportPngSnapshot(
   theme: 'dark' | 'light',
   filename = 'cppflow-frame.png'
 ): Promise<void> {
-  const bg = theme === 'dark' ? '#090d16' : '#f7f5f0';
+  const bg = theme === 'dark' ? '#070b14' : '#f7f5ef';
   const { svgString, width, height } = serializeStyledSvg(svgEl, bg);
   const scale = 2;
   const canvas = document.createElement('canvas');
@@ -143,7 +145,7 @@ export class StageWebMRecorder {
   private captureFrame() {
     if (this.busy) return;
     this.busy = true;
-    const bg = this.theme === 'dark' ? '#090d16' : '#f7f5f0';
+    const bg = this.theme === 'dark' ? '#070b14' : '#f7f5ef';
     const { svgString } = serializeStyledSvg(this.svgEl, bg);
     const blob = new Blob([svgString], { type: 'image/svg+xml;charset=utf-8' });
     const url = URL.createObjectURL(blob);

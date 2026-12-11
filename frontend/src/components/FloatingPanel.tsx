@@ -42,6 +42,13 @@ export const FloatingPanel: React.FC<FloatingPanelProps> = ({
   const [pos, setPos] = useState<{ x: number; y: number } | null>(null);
   const [bodyHeight, setBodyHeight] = useState<number>(defaultBodyHeight);
   const [activeOp, setActiveOp] = useState<'drag' | 'resize' | null>(null);
+  const userResizedRef = useRef(false);
+
+  useEffect(() => {
+    if (!userResizedRef.current) {
+      setBodyHeight(defaultBodyHeight);
+    }
+  }, [defaultBodyHeight]);
 
   const dragMetaRef = useRef<{
     type: 'drag' | 'resize';
@@ -64,6 +71,7 @@ export const FloatingPanel: React.FC<FloatingPanelProps> = ({
         const nextY = Math.max(8, Math.min(m.parentH - 48, m.origY + (e.clientY - m.startY)));
         setPos({ x: nextX, y: nextY });
       } else if (m.type === 'resize') {
+        userResizedRef.current = true;
         const nextH = Math.max(
           minBodyHeight,
           Math.min(maxBodyHeight, Math.min(m.parentH - 120, m.origHeight + (e.clientY - m.startY)))
@@ -176,7 +184,7 @@ export const FloatingPanel: React.FC<FloatingPanelProps> = ({
       <div
         onPointerDown={handleHeaderPointerDown}
         title="按住标题栏可自由拖动位置"
-        className={`w-full px-2.5 py-2 flex items-center justify-between text-xs font-semibold transition-colors hover:bg-white/5 ${
+        className={`w-full px-2.5 py-2 flex items-center justify-between text-xs font-semibold transition-colors btn-ghost-surface ${
           activeOp === 'drag' ? 'cursor-grabbing' : 'cursor-grab'
         }`}
         style={{ color: 'var(--text-primary)' }}
@@ -199,7 +207,7 @@ export const FloatingPanel: React.FC<FloatingPanelProps> = ({
           data-collapse-btn="true"
           onClick={() => setCollapsed((c) => !c)}
           title={collapsed ? '展开面板' : '折叠面板'}
-          className="p-0.5 rounded-md hover:bg-white/10 transition-colors cursor-pointer shrink-0"
+          className="p-0.5 rounded-md btn-ghost-surface transition-colors cursor-pointer shrink-0"
           style={{ color: 'var(--text-secondary)' }}
         >
           {collapsed ? <ChevronDown className="w-3.5 h-3.5" /> : <ChevronUp className="w-3.5 h-3.5" />}

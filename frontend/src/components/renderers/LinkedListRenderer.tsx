@@ -36,6 +36,7 @@ export const LinkedListRenderer: React.FC<RendererCommonProps> = ({
   animProgress,
   stepKey,
   draggingKey,
+  highlightedVar,
   onStartContainerDrag,
   onStartNodeDrag,
   onHover,
@@ -119,6 +120,9 @@ export const LinkedListRenderer: React.FC<RendererCommonProps> = ({
   const highestPtrY =
     placedPtrs.length > 0 ? Math.min(...placedPtrs.map((p) => p.y - p.height / 2)) : layout.origin.y + 40;
   const listHeaderY = Math.min(layout.origin.y - 12, highestPtrY - 36);
+  const listTitle = isDoubly ? 'DoublyList' : 'LinkedList';
+  const listCount = `(${nodes.length} nodes)`;
+  const listHeaderW = Math.max(176, 26 + measureTextWidth(listTitle, 12.5) + 10 + measureTextWidth(listCount, 10.5) + 14);
 
   return (
     <g>
@@ -149,7 +153,7 @@ export const LinkedListRenderer: React.FC<RendererCommonProps> = ({
         <rect
           x={0}
           y={0}
-          width={196}
+          width={listHeaderW}
           height={28}
           rx={14}
           fill="var(--bg-surface-solid)"
@@ -157,11 +161,11 @@ export const LinkedListRenderer: React.FC<RendererCommonProps> = ({
           strokeWidth={1}
         />
         <circle cx={14} cy={14} r={4} fill="var(--manim-cyan)" />
-        <text x={26} y={18} fill="var(--text-primary)" fontSize={12.5} fontWeight={700} className="font-mono-code">
-          {isDoubly ? 'DoublyList' : 'LinkedList'}
+        <text x={25} y={18} fill="var(--text-primary)" fontSize={12.5} fontWeight={700} className="font-mono-code">
+          {listTitle}
         </text>
-        <text x={116} y={18} fill="var(--text-muted)" fontSize={10.5} className="font-mono-code">
-          ({nodes.length} nodes)
+        <text x={25 + measureTextWidth(listTitle, 12.5) + 8} y={18} fill="var(--text-muted)" fontSize={10.5} className="font-mono-code">
+          {listCount}
         </text>
       </g>
 
@@ -390,14 +394,15 @@ export const LinkedListRenderer: React.FC<RendererCommonProps> = ({
           ? `M ${placed.x} ${badgeBottomY} L ${placed.x} ${midY} L ${pv.anchorX} ${pv.anchorY}`
           : `M ${placed.x} ${badgeBottomY} L ${pv.anchorX} ${pv.anchorY}`;
 
+        const isSpotlit = highlightedVar === pv.ptr.name;
         return (
           <g key={pv.id} pointerEvents="none">
             <path
               d={stemD}
               fill="none"
               stroke={pv.color}
-              strokeWidth={1.7}
-              strokeOpacity={isOffset ? 0.78 : 0.95}
+              strokeWidth={isSpotlit ? 2.4 : 1.7}
+              strokeOpacity={isSpotlit ? 1 : isOffset ? 0.78 : 0.95}
               strokeDasharray={isOffset ? '3 2' : undefined}
               markerEnd="url(#arrow-gold)"
             />
@@ -410,8 +415,8 @@ export const LinkedListRenderer: React.FC<RendererCommonProps> = ({
                 rx={10.5}
                 fill="var(--bg-surface-solid)"
                 stroke={pv.color}
-                strokeWidth={pv.isRewired ? 2.4 : 1.5}
-                filter={pv.isRewired ? 'url(#manim-glow)' : undefined}
+                strokeWidth={pv.isRewired || isSpotlit ? 2.5 : 1.5}
+                filter={pv.isRewired || isSpotlit ? 'url(#manim-glow)' : undefined}
               />
               <text
                 y={3.6}
@@ -430,7 +435,7 @@ export const LinkedListRenderer: React.FC<RendererCommonProps> = ({
 
       {/* Null Stack Pointers Tray */}
       {nullPtrs.length > 0 && (
-        <g transform={`translate(${layout.origin.x + 210}, ${listHeaderY + 3})`}>
+        <g transform={`translate(${layout.origin.x + listHeaderW + 10}, ${listHeaderY + 3})`}>
           {nullPtrs.map((ptr, i) => (
             <g key={`nullptr_${ptr.scope}_${ptr.name}`} transform={`translate(${i * 114}, 0)`}>
               <rect

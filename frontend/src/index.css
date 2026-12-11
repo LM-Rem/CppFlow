@@ -2,14 +2,21 @@
 
 :root,
 [data-theme="dark"] {
-  --bg-canvas: #090d16;
-  --bg-canvas-radial: radial-gradient(circle at 42% 38%, rgba(56, 189, 248, 0.08) 0%, rgba(167, 139, 250, 0.04) 36%, rgba(9, 13, 22, 0) 72%);
-  --canvas-dot: rgba(148, 163, 184, 0.16);
-  --bg-surface: rgba(15, 22, 36, 0.84);
-  --bg-surface-solid: #0f1624;
-  --bg-elevated: rgba(23, 33, 52, 0.92);
+  --bg-canvas: #070b14;
+  --bg-canvas-radial:
+    radial-gradient(ellipse 68% 58% at 44% 38%, rgba(56, 189, 248, 0.085) 0%, rgba(167, 139, 250, 0.045) 38%, rgba(7, 11, 20, 0) 74%),
+    radial-gradient(circle at 82% 84%, rgba(52, 211, 153, 0.04) 0%, rgba(7, 11, 20, 0) 50%);
+  --canvas-dot: rgba(148, 163, 184, 0.14);
+  --canvas-dot-major: rgba(56, 189, 248, 0.22);
+  --bg-surface: rgba(13, 19, 34, 0.82);
+  --bg-surface-solid: #0d1424;
+  --bg-elevated: rgba(20, 30, 48, 0.94);
+  --bg-code: #0a101d;
+  --surface-hover: rgba(148, 163, 184, 0.1);
   --border-subtle: rgba(148, 163, 184, 0.14);
-  --border-strong: rgba(148, 163, 184, 0.28);
+  --border-strong: rgba(148, 163, 184, 0.26);
+  --panel-specular: inset 0 1px 0 rgba(255, 255, 255, 0.065);
+  --panel-shadow: 0 12px 34px -8px rgba(0, 0, 0, 0.62), 0 4px 12px -2px rgba(0, 0, 0, 0.42);
   --text-primary: #f1f5f9;
   --text-secondary: #94a3b8;
   --text-muted: #64748b;
@@ -18,40 +25,48 @@
   --manim-blue: #38bdf8;
   --manim-blue-soft: rgba(56, 189, 248, 0.16);
   --manim-gold: #fbbf24;
-  --manim-gold-soft: rgba(251, 191, 36, 0.18);
+  --manim-gold-soft: rgba(251, 191, 36, 0.17);
   --manim-emerald: #34d399;
-  --manim-emerald-soft: rgba(52, 211, 153, 0.18);
+  --manim-emerald-soft: rgba(52, 211, 153, 0.17);
   --manim-rose: #fb7185;
-  --manim-rose-soft: rgba(251, 113, 133, 0.18);
+  --manim-rose-soft: rgba(251, 113, 133, 0.17);
   --manim-violet: #a78bfa;
-  --manim-violet-soft: rgba(167, 139, 250, 0.18);
+  --manim-violet-soft: rgba(167, 139, 250, 0.17);
   --manim-cyan: #22d3ee;
+  --manim-cyan-soft: rgba(34, 211, 238, 0.16);
 
-  --node-fill: #131d31;
+  --node-fill: #111b30;
   --node-stroke: #38bdf8;
   --node-text: #f8fafc;
-  --cell-fill: #111a2c;
-  --cell-stroke: rgba(148, 163, 184, 0.28);
-  --edge-stroke: #64748b;
+  --cell-fill: #0f182a;
+  --cell-stroke: rgba(148, 163, 184, 0.26);
+  --edge-stroke: #5b6b84;
   --edge-active: #fbbf24;
 
-  --code-line-bg: rgba(56, 189, 248, 0.17);
+  --code-line-bg: rgba(56, 189, 248, 0.16);
   --code-line-border: #38bdf8;
-  --code-line-phase-anim: rgba(251, 191, 36, 0.16);
+  --code-line-phase-anim: rgba(251, 191, 36, 0.15);
   --code-line-phase-anim-border: #fbbf24;
 }
 
 [data-theme="light"] {
-  --bg-canvas: #f7f5f0;
-  --bg-canvas-radial: radial-gradient(circle at 42% 38%, rgba(2, 132, 199, 0.06) 0%, rgba(217, 119, 6, 0.04) 36%, rgba(247, 245, 240, 0) 70%);
-  --canvas-dot: rgba(100, 116, 139, 0.22);
+  --bg-canvas: #f7f5ef;
+  --bg-canvas-radial:
+    radial-gradient(ellipse 68% 58% at 44% 38%, rgba(2, 132, 199, 0.065) 0%, rgba(217, 119, 6, 0.038) 38%, rgba(247, 245, 239, 0) 74%),
+    radial-gradient(circle at 82% 84%, rgba(5, 150, 105, 0.035) 0%, rgba(247, 245, 239, 0) 50%);
+  --canvas-dot: rgba(100, 116, 139, 0.2);
+  --canvas-dot-major: rgba(2, 132, 199, 0.28);
   --bg-surface: rgba(255, 255, 255, 0.88);
   --bg-surface-solid: #ffffff;
-  --bg-elevated: rgba(255, 255, 255, 0.96);
-  --border-subtle: rgba(15, 23, 42, 0.1);
-  --border-strong: rgba(15, 23, 42, 0.22);
-  --text-primary: #18181b;
-  --text-secondary: #52525b;
+  --bg-elevated: rgba(255, 255, 255, 0.97);
+  --bg-code: #fcfbf8;
+  --surface-hover: rgba(15, 23, 42, 0.06);
+  --border-subtle: rgba(15, 23, 42, 0.095);
+  --border-strong: rgba(15, 23, 42, 0.2);
+  --panel-specular: inset 0 1px 0 rgba(255, 255, 255, 0.9);
+  --panel-shadow: 0 12px 28px -8px rgba(15, 23, 42, 0.12), 0 3px 8px -2px rgba(15, 23, 42, 0.06);
+  --text-primary: #141926;
+  --text-secondary: #4b5563;
   --text-muted: #71717a;
 
   /* Editorial Lecture Light Palette */
@@ -66,18 +81,19 @@
   --manim-violet: #7c3aed;
   --manim-violet-soft: rgba(124, 58, 237, 0.12);
   --manim-cyan: #0891b2;
+  --manim-cyan-soft: rgba(8, 145, 178, 0.12);
 
   --node-fill: #ffffff;
   --node-stroke: #0284c7;
   --node-text: #0f172a;
   --cell-fill: #ffffff;
-  --cell-stroke: rgba(15, 23, 42, 0.18);
+  --cell-stroke: rgba(15, 23, 42, 0.17);
   --edge-stroke: #94a3b8;
   --edge-active: #d97706;
 
-  --code-line-bg: rgba(2, 132, 199, 0.13);
+  --code-line-bg: rgba(2, 132, 199, 0.12);
   --code-line-border: #0284c7;
-  --code-line-phase-anim: rgba(217, 119, 6, 0.15);
+  --code-line-phase-anim: rgba(217, 119, 6, 0.14);
   --code-line-phase-anim-border: #d97706;
 }
 
@@ -95,34 +111,74 @@ body,
   overflow: hidden;
   background-color: var(--bg-canvas);
   color: var(--text-primary);
-  font-family: "Plus Jakarta Sans", "Noto Sans SC", -apple-system, BlinkMacSystemFont, sans-serif;
+  font-family: "Plus Jakarta Sans", "Segoe UI", "Microsoft YaHei UI", "Noto Sans SC", -apple-system, BlinkMacSystemFont, sans-serif;
   -webkit-font-smoothing: antialiased;
 }
 
 .font-mono-code {
-  font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Consolas, monospace;
+  font-family: "JetBrains Mono", "Cascadia Mono", "Cascadia Code", Consolas, ui-monospace, SFMono-Regular, monospace;
 }
 
-/* Canvas ambient backdrop */
+/* Manim dual-scale coordinate dot backdrop */
 .cppflow-canvas-bg {
   background-color: var(--bg-canvas);
   background-image:
     var(--bg-canvas-radial),
-    radial-gradient(var(--canvas-dot) 1.15px, transparent 1.15px);
-  background-size: 100% 100%, 26px 26px;
+    radial-gradient(var(--canvas-dot-major) 1.55px, transparent 1.55px),
+    radial-gradient(var(--canvas-dot) 1px, transparent 1px);
+  background-size: 100% 100%, 100% 100%, 120px 120px, 24px 24px;
+  background-position: 0 0, 0 0, 0 0, 0 0;
 }
 
-/* Glass panel surface */
+/* Refined glassmorphic studio panels */
 .glass-panel {
   background: var(--bg-surface);
-  backdrop-filter: blur(18px);
-  -webkit-backdrop-filter: blur(18px);
+  backdrop-filter: blur(20px) saturate(1.25);
+  -webkit-backdrop-filter: blur(20px) saturate(1.25);
   border: 1px solid var(--border-subtle);
+  box-shadow: var(--panel-shadow), var(--panel-specular);
+}
+
+.btn-ghost-surface:hover {
+  background: var(--surface-hover);
+}
+
+/* Custom sleek Manim timeline scrubber */
+.cppflow-scrubber {
+  -webkit-appearance: none;
+  appearance: none;
+  background: transparent;
+}
+.cppflow-scrubber::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 14px;
+  height: 14px;
+  border-radius: 9999px;
+  background: var(--manim-blue);
+  border: 2.5px solid var(--bg-surface-solid);
+  box-shadow: 0 0 0 2px rgba(56, 189, 248, 0.35), 0 2px 8px rgba(0, 0, 0, 0.35);
+  cursor: pointer;
+  transition: transform 140ms cubic-bezier(0.22, 1, 0.36, 1), background-color 140ms ease;
+}
+.cppflow-scrubber::-webkit-slider-thumb:hover {
+  transform: scale(1.22);
+  background: var(--manim-gold);
+  box-shadow: 0 0 0 3px rgba(251, 191, 36, 0.35), 0 2px 10px rgba(0, 0, 0, 0.4);
+}
+.cppflow-scrubber::-moz-range-thumb {
+  width: 14px;
+  height: 14px;
+  border-radius: 9999px;
+  background: var(--manim-blue);
+  border: 2.5px solid var(--bg-surface-solid);
+  box-shadow: 0 0 0 2px rgba(56, 189, 248, 0.35);
+  cursor: pointer;
 }
 
 /* Smooth Manim-style SVG transitions */
 .svg-smooth-pos {
-  transition: transform 420ms cubic-bezier(0.22, 1, 0.36, 1);
+  transition: transform 400ms cubic-bezier(0.22, 1, 0.36, 1), opacity 280ms ease;
 }
 
 .svg-dragging {
@@ -143,17 +199,31 @@ body,
 
 .animate-manim-draw {
   stroke-dasharray: 600;
-  animation: manimDrawStroke 520ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  animation: manimDrawStroke 500ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+/* Flowing luminous dash for active graph edges / laser paths */
+@keyframes manimFlowDash {
+  from {
+    stroke-dashoffset: 26;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+.animate-flow-dash {
+  animation: manimFlowDash 650ms linear infinite;
 }
 
 /* Node bloom / creation */
 @keyframes manimBloom {
   0% {
-    transform: scale(0.35);
+    transform: scale(0.32);
     opacity: 0;
   }
-  65% {
-    transform: scale(1.12);
+  62% {
+    transform: scale(1.13);
     opacity: 1;
   }
   100% {
@@ -165,7 +235,113 @@ body,
 .animate-manim-bloom {
   transform-box: fill-box;
   transform-origin: center;
-  animation: manimBloom 460ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  animation: manimBloom 450ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+/* Kinetic Stack Push Drop-In */
+@keyframes manimDropIn {
+  0% {
+    transform: translateY(-48px) scale(0.84);
+    opacity: 0;
+  }
+  68% {
+    transform: translateY(4px) scale(1.03);
+    opacity: 1;
+  }
+  100% {
+    transform: translateY(0) scale(1);
+    opacity: 1;
+  }
+}
+
+.animate-stack-push {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: manimDropIn 460ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+/* Kinetic Stack Pop Float-Out */
+@keyframes manimPopUp {
+  0% {
+    transform: translateY(14px) scale(1);
+    opacity: 0.96;
+  }
+  100% {
+    transform: translateY(-28px) scale(0.88);
+    opacity: 0;
+  }
+}
+
+.animate-stack-pop {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: manimPopUp 580ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+/* Kinetic Queue Enqueue Slide-In from Right */
+@keyframes manimSlideInRight {
+  0% {
+    transform: translateX(46px) scale(0.86);
+    opacity: 0;
+  }
+  68% {
+    transform: translateX(-3px) scale(1.03);
+    opacity: 1;
+  }
+  100% {
+    transform: translateX(0) scale(1);
+    opacity: 1;
+  }
+}
+
+.animate-queue-in {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: manimSlideInRight 440ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+/* Kinetic Queue Dequeue Slide-Out to Left */
+@keyframes manimSlideOutLeft {
+  0% {
+    transform: translateX(12px) scale(1);
+    opacity: 0.96;
+  }
+  100% {
+    transform: translateX(-34px) scale(0.86);
+    opacity: 0;
+  }
+}
+
+.animate-queue-out {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: manimSlideOutLeft 560ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+/* Floating mutation delta badge (e.g. 0→4) */
+@keyframes manimFloatDelta {
+  0% {
+    transform: translateY(6px) scale(0.85);
+    opacity: 0;
+  }
+  25% {
+    transform: translateY(-4px) scale(1.04);
+    opacity: 1;
+  }
+  80% {
+    transform: translateY(-10px) scale(1);
+    opacity: 0.95;
+  }
+  100% {
+    transform: translateY(-16px) scale(0.94);
+    opacity: 0;
+  }
+}
+
+.animate-float-delta {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: manimFloatDelta 860ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 
 /* Value update glow pulse & double shockwave */
@@ -183,23 +359,23 @@ body,
 .animate-pulse-ring {
   transform-box: fill-box;
   transform-origin: center;
-  animation: manimPulseRing 720ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  animation: manimPulseRing 700ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
 
 .animate-pulse-ring-delayed {
   transform-box: fill-box;
   transform-origin: center;
-  animation: manimPulseRing 860ms cubic-bezier(0.16, 1, 0.3, 1) 120ms forwards;
+  animation: manimPulseRing 840ms cubic-bezier(0.16, 1, 0.3, 1) 120ms forwards;
 }
 
 /* Dramatic condition verdict pop (True) & recoil shake (False) */
 @keyframes manimVerdictPop {
   0% {
-    transform: scale(0.76) translateY(-4px);
+    transform: scale(0.8) translateY(-4px);
     opacity: 0;
   }
-  55% {
-    transform: scale(1.06) translateY(0);
+  58% {
+    transform: scale(1.04) translateY(0);
     opacity: 1;
   }
   100% {
@@ -210,18 +386,18 @@ body,
 
 @keyframes manimVerdictShake {
   0% {
-    transform: scale(0.82);
+    transform: scale(0.84);
     opacity: 0;
   }
   30% {
-    transform: scale(1.04) translateX(-5px);
+    transform: scale(1.03) translateX(-4px);
     opacity: 1;
   }
   55% {
-    transform: translateX(5px);
+    transform: translateX(4px);
   }
   75% {
-    transform: translateX(-3px);
+    transform: translateX(-2px);
   }
   100% {
     transform: scale(1) translateX(0);
@@ -230,11 +406,27 @@ body,
 }
 
 .animate-verdict-true {
-  animation: manimVerdictPop 380ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  animation: manimVerdictPop 360ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 
 .animate-verdict-false {
-  animation: manimVerdictShake 420ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  animation: manimVerdictShake 400ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+/* Toast notification entrance */
+@keyframes manimToastIn {
+  0% {
+    transform: translate(-50%, 14px) scale(0.92);
+    opacity: 0;
+  }
+  100% {
+    transform: translate(-50%, 0) scale(1);
+    opacity: 1;
+  }
+}
+
+.animate-toast-in {
+  animation: manimToastIn 260ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 
 /* Broken pointer snap & dissolve */
@@ -257,27 +449,41 @@ body,
   animation: manimSnapBreak 680ms ease-out forwards;
 }
 
+/* Recording red pulse dot */
+@keyframes recBlink {
+  0%, 100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.3;
+  }
+}
+
+.animate-rec-blink {
+  animation: recBlink 1s ease-in-out infinite;
+}
+
 /* Monaco inline condition verdict tags */
 .cppflow-verdict-true-after::after {
   content: "  ✓ 成立";
-  color: #34d399;
+  color: var(--manim-emerald);
   font-weight: 700;
   font-size: 11px;
   padding: 1px 6px;
   margin-left: 8px;
   border-radius: 6px;
-  background: rgba(52, 211, 153, 0.16);
+  background: var(--manim-emerald-soft);
 }
 
 .cppflow-verdict-false-after::after {
   content: "  ✗ 不成立";
-  color: #fb7185;
+  color: var(--manim-rose);
   font-weight: 700;
   font-size: 11px;
   padding: 1px 6px;
   margin-left: 8px;
   border-radius: 6px;
-  background: rgba(251, 113, 133, 0.16);
+  background: var(--manim-rose-soft);
 }
 
 /* Monaco active line smooth highlight decorations */
@@ -314,6 +520,32 @@ body,
   filter: drop-shadow(0 0 8px var(--manim-gold));
 }
 
+/* Monaco Breakpoints */
+.cppflow-breakpoint-glyph {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.cppflow-breakpoint-glyph::after {
+  content: "";
+  width: 9px;
+  height: 9px;
+  border-radius: 9999px;
+  background: var(--manim-rose);
+  box-shadow: 0 0 8px var(--manim-rose);
+}
+
+.cppflow-breakpoint-line {
+  background: rgba(251, 113, 133, 0.09) !important;
+}
+
+/* Softly dimmed //@flow directives in Focus Code mode */
+.cppflow-flow-comment-dim {
+  opacity: 0.34 !important;
+  font-style: italic;
+}
+
 /* Custom sleek scrollbars */
 ::-webkit-scrollbar {
   width: 6px;
@@ -325,4 +557,7 @@ body,
 ::-webkit-scrollbar-thumb {
   background: var(--border-strong);
   border-radius: 999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: var(--text-muted);
 }

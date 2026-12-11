@@ -27,6 +27,20 @@ interface TreePointerTag {
   is_active?: boolean;
 }
 
+function extractNodeSubBadge(fields: FieldValue[]): string | null {
+  for (const f of fields) {
+    if (f.is_pointer) continue;
+    const low = f.name.toLowerCase();
+    if (low === 'ch' || low === 'char' || low === 'symbol' || low === 'code' || low === 'color') {
+      const raw = String(f.value ?? '').replace(/^'|'$/g, '').trim();
+      if (raw && raw !== '#' && raw !== '0' && raw.length <= 4) {
+        return raw;
+      }
+    }
+  }
+  return null;
+}
+
 export const TreeRenderer: React.FC<RendererCommonProps> = ({
   entity,
   layout,
@@ -34,6 +48,7 @@ export const TreeRenderer: React.FC<RendererCommonProps> = ({
   phase,
   stepKey,
   draggingKey,
+  highlightedVar,
   onStartContainerDrag,
   onStartNodeDrag,
   onHover,
@@ -52,8 +67,24 @@ export const TreeRenderer: React.FC<RendererCommonProps> = ({
       .map((d) => `${d.from_ref}:${d.field}`)
   );
 
-  // Active recursion pointers (deduplicated + collision-free multi-lane placement!)
+  // Build parent map to highlight recursion ancestry path down to active node
+  const parentOf = new Map<string, string>();
+  for (const e of edges) {
+    parentOf.set(e.to, e.from);
+  }
+
   const activePtrTargets = new Set(pointers.filter((p) => p.is_active && p.target).map((p) => p.target as string));
+  const ancestryEdges = new Set<string>();
+  for (const target of activePtrTargets) {
+    let cur = target;
+    let guard = 0;
+    while (parentOf.has(cur) && guard++ < 24) {
+      const p = parentOf.get(cur)!;
+      ancestryEdges.add(`${p}->${cur}`);
+      cur = p;
+    }
+  }
+
   const treePtrVisuals: Array<{
     id: string;
     ptr: TreePointerTag;
@@ -99,6 +130,10 @@ export const TreeRenderer: React.FC<RendererCommonProps> = ({
   );
   const placedTreePtrMap = new Map(placedTreePtrs.map((p) => [p.id, p]));
 
+  const titleLabel = 'BinaryTree';
+  const countLabel = `(${nodes.length} nodes)`;
+  const headerW = Math.max(168, 26 + measureTextWidth(titleLabel, 12.5) + 10 + measureTextWidth(countLabel, 10.5) + 14);
+
   return (
     <g>
       {/* Container Header */}
@@ -128,7 +163,7 @@ export const TreeRenderer: React.FC<RendererCommonProps> = ({
         <rect
           x={0}
           y={0}
-          width={184}
+          width={headerW}
           height={28}
           rx={14}
           fill="var(--bg-surface-solid)"
@@ -136,11 +171,11 @@ export const TreeRenderer: React.FC<RendererCommonProps> = ({
           strokeWidth={1}
         />
         <circle cx={14} cy={14} r={4} fill="var(--manim-emerald)" />
-        <text x={26} y={18} fill="var(--text-primary)" fontSize={12.5} fontWeight={700} className="font-mono-code">
-          BinaryTree
+        <text x={25} y={18} fill="var(--text-primary)" fontSize={12.5} fontWeight={700} className="font-mono-code">
+          {titleLabel}
         </text>
-        <text x={112} y={18} fill="var(--text-muted)" fontSize={10.5} className="font-mono-code">
-          ({nodes.length} nodes)
+        <text x={25 + measureTextWidth(titleLabel, 12.5) + 8} y={18} fill="var(--text-muted)" fontSize={10.5} className="font-mono-code">
+          {countLabel}
         </text>
       </g>
 
@@ -152,32 +187,45 @@ export const TreeRenderer: React.FC<RendererCommonProps> = ({
 
         const pathInfo = computeTreeBranchPath(fromPos, toPos, NODE_RADIUS);
         const isRewired = isAnimating && rewiredEdges.has(`${edge.from}:${edge.label}`);
+        const isNewlyConnected = isAnimating && (createdIds.has(edge.from) || createdIds.has(edge.to));
         const isActiveBranch = activePtrTargets.has(edge.to);
+        const isAncestry = ancestryEdges.has(`${edge.from}->${edge.to}`);
         const isLeft = /^(left|lchild|l)$/i.test(edge.label);
 
-        const strokeColor = isRewired
-          ? 'var(--manim-gold)'
-          : isActiveBranch
-            ? 'var(--manim-emerald)'
-            : 'var(--edge-stroke)';
+        const strokeColor =
+          isRewired || isNewlyConnected
+            ? 'var(--manim-gold)'
+            : isActiveBranch
+              ? 'var(--manim-emerald)'
+              : isAncestry
+                ? 'var(--manim-cyan)'
+                : 'var(--edge-stroke)';
 
         return (
           <g key={`tedge_${edge.from}_${edge.to}_${idx}`}>
             <path
-              key={isRewired ? `trewire_${stepKey}_${edge.from}_${edge.label}` : undefined}
+              key={isRewired || isNewlyConnected ? `trewire_${stepKey}_${edge.from}_${edge.label}` : undefined}
               d={pathInfo.d}
               fill="none"
               stroke={strokeColor}
-              strokeWidth={isRewired || isActiveBranch ? 2.6 : 1.8}
-              markerEnd={isRewired ? 'url(#arrow-gold)' : isActiveBranch ? 'url(#arrow-emerald)' : 'url(#arrow-muted)'}
-              filter={isRewired || isActiveBranch ? 'url(#manim-glow)' : undefined}
-              className={isRewired ? 'animate-manim-draw' : ''}
+              strokeWidth={isRewired || isNewlyConnected || isActiveBranch ? 2.8 : isAncestry ? 2.2 : 1.8}
+              markerEnd={
+                isRewired || isNewlyConnected
+                  ? 'url(#arrow-gold)'
+                  : isActiveBranch
+                    ? 'url(#arrow-emerald)'
+                    : isAncestry
+                      ? 'url(#arrow-cyan)'
+                      : 'url(#arrow-muted)'
+              }
+              filter={isRewired || isNewlyConnected || isActiveBranch ? 'url(#manim-glow)' : undefined}
+              className={isRewired || isNewlyConnected ? 'animate-manim-draw' : ''}
             />
             <text
-              x={pathInfo.mid.x + (isLeft ? -10 : 10)}
+              x={pathInfo.mid.x + (isLeft ? -11 : 11)}
               y={pathInfo.mid.y}
               textAnchor="middle"
-              fill="var(--text-muted)"
+              fill={isActiveBranch || isAncestry ? strokeColor : 'var(--text-muted)'}
               fontSize={9.5}
               fontWeight={600}
               className="font-mono-code select-none"
@@ -188,7 +236,7 @@ export const TreeRenderer: React.FC<RendererCommonProps> = ({
         );
       })}
 
-      {/* Circular Tree Nodes */}
+      {/* Circular Tree Nodes + Optional Character/Meta Sub-Badge (e.g. Huffman leaves) */}
       {nodes.map((node) => {
         const pos = layout.nodePositions[node.id];
         if (!pos) return null;
@@ -197,6 +245,7 @@ export const TreeRenderer: React.FC<RendererCommonProps> = ({
         const isCreated = isAnimating && createdIds.has(node.id);
         const isUpdated = isAnimating && updatedIds.has(node.id);
         const isActive = activePtrTargets.has(node.id);
+        const subBadge = extractNodeSubBadge(node.fields);
 
         const strokeColor = isCreated
           ? 'var(--manim-emerald)'
@@ -204,7 +253,9 @@ export const TreeRenderer: React.FC<RendererCommonProps> = ({
             ? 'var(--manim-gold)'
             : isUpdated
               ? 'var(--manim-cyan)'
-              : 'var(--node-stroke)';
+              : subBadge
+                ? 'var(--manim-violet)'
+                : 'var(--node-stroke)';
 
         const fillColor = isActive ? 'var(--manim-gold-soft)' : 'var(--node-fill)';
 
@@ -218,7 +269,7 @@ export const TreeRenderer: React.FC<RendererCommonProps> = ({
               onHover({
                 screenX: e.clientX,
                 screenY: e.clientY,
-                title: `${node.type} (${node.value})`,
+                title: `${node.type} (${node.value}${subBadge ? ` · '${subBadge}'` : ''})`,
                 subtitle: '二叉树节点（悬停预览完整结构）',
                 cppType: node.type,
                 addr: node.addr,
@@ -232,14 +283,26 @@ export const TreeRenderer: React.FC<RendererCommonProps> = ({
             onMouseLeave={() => onHover(null)}
           >
             {(isCreated || isActive) && (
-              <circle
-                key={`tpulse_${stepKey}_${node.id}`}
-                r={NODE_RADIUS + 5}
-                fill="none"
-                stroke={strokeColor}
-                strokeWidth={2.4}
-                className="animate-pulse-ring"
-              />
+              <>
+                <circle
+                  key={`tpulse1_${stepKey}_${node.id}`}
+                  r={NODE_RADIUS + 5}
+                  fill="none"
+                  stroke={strokeColor}
+                  strokeWidth={2.6}
+                  className="animate-pulse-ring"
+                />
+                {isCreated && (
+                  <circle
+                    key={`tpulse2_${stepKey}_${node.id}`}
+                    r={NODE_RADIUS + 5}
+                    fill="none"
+                    stroke={strokeColor}
+                    strokeWidth={1.8}
+                    className="animate-pulse-ring-delayed"
+                  />
+                )}
+              </>
             )}
             <g className={isCreated ? 'animate-manim-bloom' : ''}>
               <circle
@@ -259,6 +322,33 @@ export const TreeRenderer: React.FC<RendererCommonProps> = ({
               >
                 {formatShortVal(node.value)}
               </text>
+
+              {/* Character / Leaf Metadata Sub-Badge (e.g. Huffman 'A'..'E') */}
+              {subBadge && (
+                <g transform={`translate(0, ${NODE_RADIUS + 2})`} pointerEvents="none">
+                  <rect
+                    x={-14}
+                    y={-8}
+                    width={28}
+                    height={16}
+                    rx={8}
+                    fill="var(--bg-surface-solid)"
+                    stroke="var(--manim-violet)"
+                    strokeWidth={1.3}
+                  />
+                  <rect x={-14} y={-8} width={28} height={16} rx={8} fill="var(--manim-violet-soft)" />
+                  <text
+                    y={3.2}
+                    textAnchor="middle"
+                    fill="var(--manim-violet)"
+                    fontSize={9.5}
+                    fontWeight={800}
+                    className="font-mono-code"
+                  >
+                    {subBadge}
+                  </text>
+                </g>
+              )}
             </g>
           </g>
         );
@@ -268,6 +358,7 @@ export const TreeRenderer: React.FC<RendererCommonProps> = ({
       {treePtrVisuals.map((v) => {
         const placed = placedTreePtrMap.get(v.id);
         if (!placed) return null;
+        const isSpotlit = highlightedVar === v.ptr.name;
         return (
           <g key={v.id} pointerEvents="none">
             <line
@@ -276,8 +367,8 @@ export const TreeRenderer: React.FC<RendererCommonProps> = ({
               x2={v.anchorX}
               y2={v.anchorY}
               stroke={v.color}
-              strokeWidth={1.3}
-              strokeOpacity={0.75}
+              strokeWidth={isSpotlit ? 2.2 : 1.3}
+              strokeOpacity={isSpotlit ? 1 : 0.78}
             />
             <g transform={`translate(${placed.x}, ${placed.y})`} className="svg-smooth-pos">
               <rect
@@ -288,7 +379,8 @@ export const TreeRenderer: React.FC<RendererCommonProps> = ({
                 rx={9.5}
                 fill="var(--bg-surface-solid)"
                 stroke={v.color}
-                strokeWidth={1.5}
+                strokeWidth={isSpotlit ? 2.4 : 1.5}
+                filter={isSpotlit ? 'url(#manim-glow)' : undefined}
               />
               <text y={3.5} textAnchor="middle" fill={v.color} fontSize={10.5} fontWeight={700} className="font-mono-code">
                 {v.ptr.name}

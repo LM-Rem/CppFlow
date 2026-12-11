@@ -1,12 +1,13 @@
 from __future__ import annotations
 from typing import List
 from models import PresetItem
+from presets_extra import EXTRA_PRESETS
 
-PRESETS: List[PresetItem] = [
+BASE_PRESETS: List[PresetItem] = [
     PresetItem(
         id="quicksort",
         title="快速排序 (QuickSort)",
-        category="排序与数组",
+        category="排序算法",
         description="聚光灯聚焦当前分区区间，实时标出「≤基准区」「>基准区」、真假比较结论印章与交换飞行光球。",
         tags=["数组", "双指针分区", "动态区间", "比较结论"],
         code="""#include <iostream>
@@ -193,7 +194,7 @@ int main() {
     PresetItem(
         id="huffman_tree",
         title="哈夫曼树构建与编码 (Huffman)",
-        category="树与贪心",
+        category="树与递归",
         description="贪心策略每轮从森林中挑出权值最小的两棵树合并为新节点，直观演示森林一步步生长为最优前缀编码树。",
         tags=["哈夫曼树", "贪心", "森林合并", "二叉树"],
         code="""#include <iostream>
@@ -431,7 +432,7 @@ int main() {
     PresetItem(
         id="hashmap_twosum",
         title="两数之和 (Hash Map)",
-        category="哈希表",
+        category="哈希与回溯",
         description="一边扫描数组计算补数 need = target - nums[i]，一边用 O(1) 哈希表瞬间查找历史记录。",
         tags=["哈希表", "补数查找", "O(1)"],
         code="""#include <iostream>
@@ -464,6 +465,180 @@ int main() {
         //@flow step "记录历史：seen[{nums[i]}] = {i}"
         seen[nums[i]] = i;
     }
+    return 0;
+}
+""",
+    ),
+    PresetItem(
+        id="binary_search",
+        title="二分查找 (Binary Search)",
+        category="数组与双指针",
+        description="聚光灯每步精准折半收缩有效搜索区间，中点 mid 发射激光对比目标值，直观体会 O(log N) 对数收敛。",
+        tags=["二分查找", "聚光灯折半", "O(log N)"],
+        code="""#include <iostream>
+#include <vector>
+using namespace std;
+
+//@flow title 二分查找 (Binary Search) | 利用有序性，每轮比较中点 mid 将搜索空间直接砍掉一半
+//@flow phases 确定中点 mid | 比较中点与目标 | 折半收缩区间
+//@flow var low "搜索左界" color=blue desc="当前可能包含目标值的有效区间左端点"
+//@flow var high "搜索右界" color=violet desc="当前可能包含目标值的有效区间右端点"
+//@flow var mid "中点下标" color=gold desc="当前区间的正中间位置 low + (high - low) / 2"
+//@flow var target "查找目标" color=emerald desc="希望在有序数组中定位的数值"
+//@flow focus arr[low..high]
+//@flow zone arr [low..high] "有效搜索区间" color=blue
+//@flow zone arr [mid..mid] "当前中点" color=gold style=bracket
+
+int main() {
+    vector<int> arr = {4, 11, 18, 25, 31, 42, 56, 68};
+    int target = 42;
+    int low = 0;
+    int high = (int)arr.size() - 1;
+    int found = -1;
+
+    //@flow check "有效搜索区间 [{low}..{high}] 是否仍然非空？" true="区间有效，继续取中点二分" false="区间为空，目标值不存在"
+    while (low <= high) {
+        //@flow phase 确定中点 mid
+        //@flow step "计算区间 [{low}..{high}] 的正中下标 mid"
+        int mid = low + (high - low) / 2;
+
+        //@flow phase 比较中点与目标
+        //@flow check "中点 arr[{mid}] ({arr[mid]}) 是否正好等于目标 {target}？" compare=arr[mid],target true="精准命中目标！立即记录下标 {mid} 并结束" false="不相等，根据大小关系舍弃一半区间"
+        if (arr[mid] == target) {
+            found = mid;
+            break;
+        }
+
+        //@flow phase 折半收缩区间
+        //@flow check "中点 {arr[mid]} 是否小于目标 {target}？" compare=arr[mid],target true="中点偏小，舍弃左半 [{low}..{mid}]，向右半寻找" false="中点偏大，舍弃右半 [{mid}..{high}]，向左半寻找"
+        if (arr[mid] < target) {
+            //@flow step "左界右移至 {mid+1}，彻底排除左半边"
+            low = mid + 1;
+        } else {
+            //@flow step "右界左移至 {mid-1}，彻底排除右半边"
+            high = mid - 1;
+        }
+    }
+
+    cout << "Found target " << target << " at index " << found << endl;
+    return 0;
+}
+""",
+    ),
+    PresetItem(
+        id="sliding_window",
+        title="滑动窗口：最短达标子数组",
+        category="数组与双指针",
+        description="弹性彩色区间带随 right 扩张、随 left 收缩，实时展示窗口和 winSum 如何在线性时间找到最短子数组。",
+        tags=["滑动窗口", "双指针", "动态区间", "O(N)"],
+        code="""#include <iostream>
+#include <vector>
+#include <algorithm>
+using namespace std;
+
+//@flow title 滑动窗口：最短达标子数组 | 右指针扩张累加直到 ≥ target，再收缩左指针压榨出最短长度
+//@flow phases 右端扩张入窗 | 检查达标并收缩左端 | 输出最优解
+//@flow var left "窗口左界" color=blue desc="当前滑动窗口的左端点，达标后向右收缩"
+//@flow var right "窗口右界" color=cyan desc="主动向右扫描、将新元素纳入窗口的指针"
+//@flow var winSum "窗口当前和" color=gold desc="窗口 nums[left..right] 内全部元素的总和"
+//@flow var target "达标阈值" color=violet desc="要求子数组元素之和至少达到的目标值"
+//@flow var bestLen "最短长度" color=emerald desc="目前已发现的满足条件的最小窗口长度"
+//@flow focus nums[left..right]
+//@flow zone nums [left..right] "当前滑动窗口" color=gold
+
+int main() {
+    vector<int> nums = {2, 3, 1, 2, 4, 3};
+    int target = 7;
+    int left = 0;
+    int winSum = 0;
+    int bestLen = 999;
+
+    for (int right = 0; right < (int)nums.size(); ++right) {
+        //@flow phase 右端扩张入窗
+        //@flow step "右界扩张纳入 nums[{right}] = {nums[right]}，窗口和变为 {winSum} + {nums[right]}"
+        winSum += nums[right];
+
+        //@flow phase 检查达标并收缩左端
+        //@flow check "当前窗口和 {winSum} 是否 ≥ 目标 {target}？" compare=nums[right],target true="窗口达标！尝试更新最短长度并从左侧收缩" false="总和还不够 {target}，继续向右扩张"
+        while (winSum >= target) {
+            int curLen = right - left + 1;
+            if (curLen < bestLen) {
+                //@flow step "刷新纪录！窗口 [{left}..{right}] 长度仅 {curLen}，优于旧纪录 {bestLen}"
+                bestLen = curLen;
+            }
+            //@flow step "收缩左界：移出 nums[{left}] = {nums[left]}，窗口和减去 {nums[left]}"
+            winSum -= nums[left];
+            ++left;
+        }
+    }
+
+    //@flow phase 输出最优解
+    cout << "Min Subarray Length = " << bestLen << endl;
+    return 0;
+}
+""",
+    ),
+    PresetItem(
+        id="dijkstra",
+        title="Dijkstra 最短路径 (带权图)",
+        category="图论算法",
+        description="带权有向/无向图经典最短路：贪心锁定当前最近顶点 u，沿带权边松弛邻居 v 并发射绿色距离更新能量弧。",
+        tags=["带权图", "Dijkstra", "贪心松弛", "最短路"],
+        code="""#include <iostream>
+#include <vector>
+#include <utility>
+using namespace std;
+
+//@flow title Dijkstra 最短路径 | 每次贪心确定距离起点最近的未锁定顶点 u，用它松弛所有邻接边
+//@flow phases 选出最近未锁定顶点 | 锁定顶点并探测带权边 | 边松弛更新最短距
+//@flow var u "当前锁定顶点" color=gold desc="本轮选出的距离起点最近的未访问顶点"
+//@flow var v "待松弛邻居" color=cyan desc="与 u 通过带权边相连的邻接顶点"
+//@flow var cand "经 u 的新距离" color=emerald desc="从起点经由 u 再走边 (u,v) 到达 v 的候选总距离"
+
+int main() {
+    int n = 5;
+    int INF = 999999;
+    vector<vector<pair<int, int>>> adj = { //@viz graph
+        {{1, 4}, {2, 1}},
+        {{3, 1}},
+        {{1, 2}, {3, 5}},
+        {{4, 3}},
+        {}
+    };
+    vector<int> dist(n, INF);
+    vector<int> visited(n, 0);
+    dist[0] = 0;
+
+    for (int round = 0; round < n; ++round) {
+        //@flow phase 选出最近未锁定顶点
+        int u = -1;
+        for (int i = 0; i < n; ++i) {
+            if (!visited[i] && (u == -1 || dist[i] < dist[u])) {
+                u = i;
+            }
+        }
+        if (u == -1 || dist[u] == INF) {
+            break;
+        }
+
+        //@flow phase 锁定顶点并探测带权边
+        //@flow step "贪心锁定顶点 {u}！其最终最短距离确定为 d={dist[u]}"
+        visited[u] = 1;
+        cout << "Lock " << u << "(d=" << dist[u] << ") ";
+
+        for (auto edge : adj[u]) {
+            int v = edge.first;
+            int w = edge.second;
+            int cand = dist[u] + w;
+            //@flow phase 边松弛更新最短距
+            //@flow check "经顶点 {u} 到达 {v} 的距离 {cand} 是否优于当前 dist[{v}] ({dist[v]})？" compare=u,v true="找到更短路径！立即松弛 dist[{v}] = {cand}" false="没有更优，保持原距离不变"
+            if (cand < dist[v]) {
+                //@flow transfer dist[u] -> dist[v] label="松弛：{dist[u]} + {w} = {cand}" color=emerald
+                dist[v] = cand;
+            }
+        }
+    }
+    cout << endl;
     return 0;
 }
 """,
@@ -528,3 +703,19 @@ int main() {
 """,
     ),
 ]
+
+CATEGORY_ORDER = [
+    "排序算法",
+    "数组与双指针",
+    "链表与指针",
+    "树与递归",
+    "图论算法",
+    "动态规划",
+    "栈与队列",
+    "哈希与回溯",
+]
+
+PRESETS: List[PresetItem] = sorted(
+    BASE_PRESETS + EXTRA_PRESETS,
+    key=lambda p: CATEGORY_ORDER.index(p.category) if p.category in CATEGORY_ORDER else 99,
+)
